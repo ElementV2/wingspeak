@@ -183,9 +183,9 @@ export class Engine implements DriverHost {
       if (!src || !mix) continue;
       const owned = this.managed.has(key) && !w.on && !this.isAssigned(w);
       const cur = d.getSend(src, mix);
-      const need = w.on
-        ? cur.on !== true || cur.db === undefined || !d.sameLevel(cur.db, w.db)
-        : cur.on !== false;
+      // The level follows the settings even while the send is off (someone in another group):
+      // it is ready when they meet. A pair nobody owns any more is only switched off.
+      const need = cur.on !== w.on || (!owned && (cur.db === undefined || !d.sameLevel(cur.db, w.db)));
       if (need) {
         d.setSend(src, mix, w.on, w.db);
         writes++;

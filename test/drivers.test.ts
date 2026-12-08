@@ -102,10 +102,11 @@ test('WING: identity, names, mono/stereo, node dumps and writes', async () => {
   d.setMixMute(d.mix('bus:4')!, true);
   d.setMixFader(d.mix('bus:4')!, -10);
   d.prepareSend(d.source('ch:3')!, d.mix('bus:7')!);
-  await until(() => fake.writes.length >= 6);
+  await until(() => fake.writes.length >= 7);
   expect(fake.writes).toEqual([
     '/ch/3/send/MX2/lvl -3',
     '/ch/3/send/MX2/on 1',
+    '/aux/1/send/5/lvl 0',
     '/aux/1/send/5/on 0',
     '/bus/4/mute 1',
     '/bus/4/fdr -10',
@@ -174,12 +175,13 @@ test('X32: identity, linked pairs, level law, writes and /xremote pushes', async
   d.setSend(ch1, d.mix('bus:3')!, true, 0);
   d.setSend(d.source('aux:1')!, d.mix('bus:16')!, false, 0);
   d.setMixMute(d.mix('bus:3')!, true);
-  await until(() => fake.writes.length >= 7);
+  await until(() => fake.writes.length >= 8);
   expect(fake.writes).toEqual([
     '/ch/01/mix/03/level 0.75',
     '/ch/01/mix/03/on 1',
     '/ch/02/mix/03/level 0.75',
     '/ch/02/mix/03/on 1',
+    '/auxin/01/mix/16/level 0.75',
     '/auxin/01/mix/16/on 0',
     '/bus/03/mix/on 0',
     '/bus/04/mix/on 0',

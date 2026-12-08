@@ -206,7 +206,7 @@ export class X32Driver extends OscDriver {
     const level = dbToX32(db);
     for (const m of src.members) {
       const p = `/${SRC_PATH[src.kind as SrcKind]}/${pad(m)}/mix/${pad(bus)}`;
-      if (on) this.write(`${p}/level`, [f(level)]);
+      this.write(`${p}/level`, [f(level)]);
       this.write(`${p}/on`, [i(on ? 1 : 0)]);
       this.noteWritten(physId(src.kind, m), physId('bus', bus), on, x32ToDb(level));
       if (m !== src.members[0]) {

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { LISTEN_MUTE_DB, MIN_DB, NAME_MAX, type AppState, type Person } from '../../shared/types.ts';
+import { LISTEN_MUTE_DB, MIN_DB, NAME_MAX, type AppState, type Person, type Room } from '../../shared/types.ts';
+import { hears, roomIndex } from '../../shared/hearing.ts';
 import { movePerson, patchIdentity, updatePerson } from './api.ts';
 import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, LevelSlider, SelfMonitorRow } from './Controls.tsx';
@@ -152,11 +153,20 @@ function VolumePopover({ person, sub, label, on, db, onVolume, action, x, y, onC
 }
 
 /** Right click on someone, as on Discord: only this listener's mix (the send from their mic to my bus). */
-export function UserVolume({ me, person, x, y, onClose }: { me: Person; person: Person; x: number; y: number; onClose: () => void }) {
+export function UserVolume({ me, person, rooms, x, y, onClose }: {
+  me: Person;
+  person: Person;
+  rooms: Room[];
+  x: number;
+  y: number;
+  onClose: () => void;
+}) {
   const db = me.listen?.[person.id] ?? 0;
   const on = db > LISTEN_MUTE_DB;
+  // Set ahead for someone I don't hear now (another group, mic cut): the level waits on the console.
+  const now = !on || hears(me, person, roomIndex(rooms)).on;
   return (
-    <VolumePopover person={person} sub="Dans mon casque uniquement" label={`Volume de ${person.name} dans mon casque`}
+    <VolumePopover person={person} sub={now ? 'Dans mon casque uniquement' : 'Pas entendu pour l’instant'} label={`Volume de ${person.name} dans mon casque`}
       on={on} db={db} onVolume={(v) => setListen(me, person, v)} x={x} y={y} onClose={onClose}
       action={{ stop: `Ne plus entendre ${person.name}`, start: `Entendre ${person.name} à nouveau`, onToggle: () => setListen(me, person, on ? MIN_DB : null) }} />
   );

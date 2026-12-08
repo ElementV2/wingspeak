@@ -292,7 +292,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
         <SelfVolume me={me} x={userVolume.x} y={userVolume.y} onClose={() => setUserVolume(null)} />
       )}
       {userVolume && me && userVolume.id !== me.id && state.persons[userVolume.id] && (
-        <UserVolume me={me} person={state.persons[userVolume.id]!} x={userVolume.x} y={userVolume.y} onClose={() => setUserVolume(null)} />
+        <UserVolume me={me} person={state.persons[userVolume.id]!} rooms={state.rooms} x={userVolume.x} y={userVolume.y} onClose={() => setUserVolume(null)} />
       )}
       {personSheet && <PersonSheet rooms={state.rooms} strips={strips} onClose={() => setPersonSheet(false)} />}
       {roomSheet && (

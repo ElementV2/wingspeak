@@ -63,6 +63,36 @@ test('rooms drive the sends, desk changes are put back', async () => {
   engine.shutdown();
 });
 
+test('my volume for someone in another group is set on the console ahead, send off, and journaled', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
+  const lines: string[] = [];
+  const engine = new Engine(store, {
+    state() {}, console() {}, log(l) { lines.push(...l.map((x) => x.text)); }, scan() {}, toast() {},
+  });
+  await wait(700);
+  const sim = engine.driver as SimDriver;
+  engine.handle({ t: 'room.create', name: 'Plateau' }, regie);
+  engine.handle({ t: 'room.create', name: 'Technique' }, regie);
+  const [plateau, tech] = store.data.rooms;
+  engine.handle({ t: 'person.create', name: 'Réal', mic: 'ch:1', ear: 'bus:1', roomId: plateau!.id }, regie);
+  engine.handle({ t: 'person.create', name: 'Lumière', mic: 'ch:8', ear: 'bus:8', roomId: tech!.id }, regie);
+  const real = Object.values(store.data.persons).find((p) => p.name === 'Réal')!;
+  const lum = Object.values(store.data.persons).find((p) => p.name === 'Lumière')!;
+  await wait(200);
+  lines.length = 0;
+  engine.handle({ t: 'listen.set', listener: real.id, speaker: lum.id, db: -6 }, { role: 'participant', personId: real.id });
+  await wait(200);
+  const send = sim.getSend(sim.source('ch:8')!, sim.mix('bus:1')!);
+  expect(send.on).toBe(false);
+  expect(send.db).toBeCloseTo(-6, 1);
+  expect(lines.some((l) => l.includes('Bus 1') && l.includes('-6.0 dB'))).toBe(true);
+  // Once together, it is heard at that level.
+  engine.handle({ t: 'person.move', id: lum.id, roomId: plateau!.id }, regie);
+  await wait(20);
+  expect(sim.getSend(sim.source('ch:8')!, sim.mix('bus:1')!)).toEqual({ on: true, db: -6 });
+  engine.shutdown();
+});
+
 test('participants only change themselves', async () => {
   const { engine, store } = await setup();
   engine.handle({ t: 'room.create' }, regie);

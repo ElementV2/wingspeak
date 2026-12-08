@@ -73,9 +73,8 @@ export class SimDriver extends Driver {
 
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {
     const key = sendKey(src.id, mix.id);
-    const prev = this.getSend(src, mix);
-    this.sends.set(key, { on, db: on ? db : prev.db });
-    this.host.log('out', `${src.label} → ${mix.label} : ${on ? `on ${db.toFixed(1)} dB` : 'off'}`);
+    this.sends.set(key, { on, db });
+    this.host.log('out', `${src.label} → ${mix.label} : ${on ? 'on' : 'off'} ${db.toFixed(1)} dB`);
     this.changed('sends');
   }
 

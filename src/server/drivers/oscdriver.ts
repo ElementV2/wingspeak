@@ -174,6 +174,6 @@ export abstract class OscDriver extends Driver {
    */
   protected noteWritten(src: string, mix: string, on: boolean, db: number) {
     const key = sendKey(src, mix);
-    this.sends.set(key, { ...this.sends.get(key), on, ...(on ? { db } : {}) });
+    this.sends.set(key, { on, db });
   }
 }

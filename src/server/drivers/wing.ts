@@ -133,7 +133,7 @@ export class WingDriver extends OscDriver {
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {
     const p = this.sendPath(src, mix);
     const v = clampDb(db);
-    if (on) this.write(`${p}/lvl`, [f(v)]);
+    this.write(`${p}/lvl`, [f(v)]);
     this.write(`${p}/on`, [i(on ? 1 : 0)]);
     this.noteWritten(src.id, mix.id, on, v);
   }
