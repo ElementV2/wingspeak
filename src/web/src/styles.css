@@ -464,7 +464,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   align-items: start;
 }
 
-.room .group { transition: border-color 0.15s, background 0.15s; }
+.room .group { transition: border-color 0.15s, background 0.15s, box-shadow 0.15s; }
 .room.over .group { border-color: color-mix(in srgb, var(--accent) 75%, transparent); background: color-mix(in srgb, var(--accent) 7%, var(--group)); }
 .room .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .room .empty { display: grid; place-items: center; min-height: 62px; color: var(--tertiary); font-size: 12px; padding: 12px var(--inset); text-align: center; line-height: 1.4; }
@@ -844,20 +844,14 @@ button.row.link:hover { background: var(--hover); }
 .room-head { min-height: 26px; padding-right: 13px; }
 .room-head .room-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .room-head .count { flex: none; }
-.room-head .btn.small, .here-tag { height: 24px; flex: none; }
-.here-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 10px;
-  border-radius: var(--r-control);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 500;
-}
+.room-head .btn.small { height: 24px; flex: none; }
 .room.joinable:hover .group { border-color: var(--field-border); }
-.room.here .group { border-color: color-mix(in srgb, var(--accent) 45%, var(--group-border)); }
+/* The group one is in: a clear accent outline (border + ring, nothing moves) instead of a label. */
+.room.here .group {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.room.here.over .group { background: color-mix(in srgb, var(--accent) 7%, var(--group)); }
 
 /* State of someone else's mic (no button): same footprint as the mute button. */
 .mic-state { width: 30px; height: 24px; display: grid; place-items: center; flex: none; color: var(--tertiary); }

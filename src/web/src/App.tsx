@@ -349,13 +349,12 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   };
   return (
     <section className={`room section${room ? '' : ' lobby'}${over ? ' over' : ''}${here ? ' here' : ''}${canJoin ? ' joinable' : ''}`}
-      aria-label={room ? room.name : 'Hors groupe'} onDoubleClick={onDoubleClick}
+      aria-label={room ? room.name : 'Hors groupe'} aria-current={here ? 'location' : undefined} onDoubleClick={onDoubleClick}
       title={canJoin ? (room ? 'Double-cliquez pour rejoindre ce groupe' : 'Double-cliquez pour sortir de votre groupe') : undefined}>
       <div className="section-title room-head">
         {room ? <span className="swatch" style={{ background: PALETTE[room.color % PALETTE.length] }} /> : <Icon name="person" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />}
         <span className="room-name">{room ? room.name : 'Hors groupe'}</span>
         <span className="grow" />
-        {room && here && <span className="here-tag"><Icon name="ear" size={12} /> Vous êtes ici</span>}
         {canJoin && (
           <button type="button" className="btn small" onClick={join}>{room ? 'Rejoindre' : 'Sortir du groupe'}</button>
         )}
