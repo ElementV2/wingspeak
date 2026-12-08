@@ -38,13 +38,15 @@ export function UpdateBanner() {
       <span className="text">
         <b>WingSpeak {u.latest}</b> est disponible <span className="secondary">(vous avez la {u.current})</span>
       </span>
-      <button type="button" className="btn small ghost" onClick={() => send({ t: 'update.skip' })}>Ignorer cette version</button>
-      <button type="button" className="btn small" onClick={() => setLater(u.latest)}>Plus tard</button>
-      {u.canInstall ? (
-        <button type="button" className="btn small primary" onClick={() => send({ t: 'update.install' })}>Mettre à jour</button>
-      ) : u.page ? (
-        <a className="btn small primary" href={u.page} target="_blank" rel="noreferrer">Voir la version</a>
-      ) : null}
+      <span className="banner-actions">
+        <button type="button" className="btn small ghost" onClick={() => send({ t: 'update.skip' })}>Ignorer cette version</button>
+        <button type="button" className="btn small" onClick={() => setLater(u.latest)}>Plus tard</button>
+        {u.canInstall ? (
+          <button type="button" className="btn small primary" onClick={() => send({ t: 'update.install' })}>Mettre à jour</button>
+        ) : u.page ? (
+          <a className="btn small primary" href={u.page} target="_blank" rel="noreferrer">Voir la version</a>
+        ) : null}
+      </span>
     </div>
   );
 }

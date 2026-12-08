@@ -56,9 +56,12 @@ export function Launcher() {
   const updateDot = update?.stage === 'available' && update.latest !== update.skipped;
   return (
     <div className="launcher">
-      {serverLost && (
-        <Notices><ServerLost text="Serveur arrêté ou en redémarrage…" /></Notices>
-      )}
+      {/* Over the page, like the app's: they never move the panes. The update notice is not needed
+          in Application, which shows the update itself. */}
+      <Notices>
+        {serverLost && <ServerLost text="Serveur arrêté ou en redémarrage…" />}
+        {pane !== 'app' && <UpdateBanner />}
+      </Notices>
       <nav className="prefs-toolbar" aria-label="Rubriques">
         {PANES.map(([id, icon, label]) => (
           <button key={id} type="button" className={pane === id ? 'on' : ''} aria-current={pane === id ? 'page' : undefined} onClick={() => setPane(id)}>
@@ -189,7 +192,6 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
 
   return (
     <>
-      <UpdateBanner />
       <div className="hero">
         <img src="/icon.svg" alt="" />
         <div className="stack">

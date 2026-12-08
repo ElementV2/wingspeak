@@ -747,7 +747,10 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
   background: color-mix(in srgb, var(--orange) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--orange) 30%, transparent);
 }
-.banner > .text { flex: 1; min-width: 0; line-height: 1.4; }
+/* The text takes the line; where it would get too narrow, the actions go under it, on the right. */
+.banner { flex-wrap: wrap; row-gap: 8px; }
+.banner > .text { flex: 1 1 220px; min-width: 0; line-height: 1.4; }
+.banner-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .banner b { font-weight: 600; }
 .banner.red { background: color-mix(in srgb, var(--red) 12%, transparent); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
 .banner.blue { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
