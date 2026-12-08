@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
@@ -62,18 +62,6 @@ export function App() {
       <Toasts />
     </div>
   );
-}
-
-/** True while the window is wide enough for the "Hors groupe" column on the right. */
-function useWide(query = '(min-width: 1101px)') {
-  const [wide, setWide] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const m = matchMedia(query);
-    const on = () => setWide(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, [query]);
-  return wide;
 }
 
 /** Who each person hears: the same rule as the server (routing.ts), to show it. */
@@ -275,7 +263,6 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   const me = meId ? state.persons[meId] : undefined;
 
   const hearing = useHearing(state);
-  const wide = useWide();
   const [roomSheet, setRoomSheet] = useState<{ room: Room | null } | null>(null);
   const meIsPerson = !!meId && !!state.persons[meId];
   const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, hearing, onRename: (room: Room) => setRoomSheet({ room }) };
@@ -345,15 +332,11 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
                   <span><Icon name="plus" size={15} /> Créer un premier groupe</span>
                 </button>
               )}
-              {!wide && <RoomColumn room={null} index={-1} count={0} over={overRoom === 'lobby'} {...roomProps} />}
+              {/* "Hors groupe" is just one more group, at the end of the list, as on Discord. */}
+              <RoomColumn room={null} index={-1} count={0} over={overRoom === 'lobby'} {...roomProps} />
             </div>
           </section>
         </main>
-        {wide && (
-          <aside className="lobby-area" aria-label="Hors groupe">
-            <RoomColumn room={null} index={-1} count={0} over={overRoom === 'lobby'} {...roomProps} />
-          </aside>
-        )}
       </div>
       {roomSheet && (
         <RoomSheet room={roomSheet.room} count={state.rooms.length} joining={!roomSheet.room && meIsPerson} onClose={() => setRoomSheet(null)} />

@@ -122,11 +122,11 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .titlebar .brand img { width: 20px; height: 20px; }
 .titlebar .right { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
 
-/* Console | Groupes | Hors groupe */
-.body { display: grid; grid-template-columns: 280px minmax(0, 1fr) 360px; min-height: 0; }
-.body.solo { grid-template-columns: minmax(0, 1fr) 360px; }
+/* Console | Groupes (Hors groupe is the last group) */
+.body { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; }
+.body.solo { grid-template-columns: minmax(0, 1fr); }
 
-.sidebar, .lobby-area {
+.sidebar {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -134,7 +134,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   padding: var(--pad) var(--gap) var(--gap);
 }
 .sidebar { border-right: 1px solid var(--separator); }
-.lobby-area { border-left: 1px solid var(--separator); overflow: auto; }
 
 .rooms-area {
   min-height: 0;
@@ -485,8 +484,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 
 .room .group { transition: border-color 0.15s, background 0.15s; }
 .room.over .group { border-color: color-mix(in srgb, var(--accent) 75%, transparent); background: color-mix(in srgb, var(--accent) 7%, var(--group)); }
-.room.lobby .group { background: transparent; border-style: dashed; border-color: var(--field-border); }
-.room.lobby.over .group { border-style: solid; }
 .room .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .room .empty { display: grid; place-items: center; min-height: 62px; color: var(--tertiary); font-size: 12px; padding: 12px var(--inset); text-align: center; line-height: 1.4; }
 .room .section-title input { width: 100%; font-weight: 600; height: 24px; }
@@ -764,10 +761,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 @media (max-width: 1100px) {
   .body { grid-template-columns: 260px minmax(0, 1fr); }
   .body.solo { grid-template-columns: minmax(0, 1fr); }
-  .lobby-area { display: none; }
-  .body .rooms-area .lobby-inline { display: flex; }
 }
-.lobby-inline { display: none; }
 
 @media (max-width: 760px) {
   .body { grid-template-columns: minmax(0, 1fr); }
@@ -829,7 +823,6 @@ button.row.link:hover { background: var(--hover); }
 }
 .room.joinable:hover .group { border-color: var(--field-border); }
 .room.here .group { border-color: color-mix(in srgb, var(--accent) 45%, var(--group-border)); }
-.room.lobby.joinable:hover .group { border-color: var(--secondary); }
 
 /* State of someone else's mic (no button): same footprint as the mute button. */
 .mic-state { width: 30px; height: 24px; display: grid; place-items: center; flex: none; color: var(--tertiary); }
