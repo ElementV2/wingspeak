@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LISTEN_MUTE_DB, MIN_DB, type AppState, type Person } from '../../shared/types.ts';
-import { patchIdentity, updatePerson } from './api.ts';
+import { movePerson, patchIdentity, updatePerson } from './api.ts';
 import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, SelfMonitorRow } from './Controls.tsx';
 import { Avatar } from './Person.tsx';
@@ -41,6 +41,10 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
           aria-pressed={deaf} aria-label={deaf ? 'Rétablir mon écoute et mon micro' : 'Couper mon écoute et mon micro'}
           title={deaf ? 'Rétablir mon écoute et mon micro' : 'Couper mon écoute et mon micro'} onClick={() => ear && toggleEar(ear)}>
           <Icon name={deaf ? 'earOff' : 'ear'} size={20} stroke={2} />
+        </button>
+        <button type="button" className="big-toggle" disabled={!room} aria-label="Sortir du groupe"
+          title={room ? `Sortir de ${room.name}` : 'Vous n’êtes dans aucun groupe'} onClick={() => movePerson(me.id, null)}>
+          <Icon name="leave" size={20} stroke={2} />
         </button>
         <button type="button" className="big-toggle" aria-label="Réglages" title="Réglages" onClick={() => setSettings(true)}>
           <Icon name="gear" size={20} stroke={2} />

@@ -20,6 +20,7 @@ const paths = {
   pencil: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
   arrowLeft: 'M19 12H5 M11 6l-6 6 6 6',
   arrowRight: 'M5 12h14 M13 6l6 6-6 6',
+  leave: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4 M16 17l5-5-5-5 M21 12H9',
   updown: 'M8 9.5l4-4 4 4 M8 14.5l4 4 4-4',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13Z M15.5 15.5 20 20',
   trash: 'M5 7h14 M10 7V5h4v2 M7 7l1 12h8l1-12',

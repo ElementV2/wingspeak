@@ -66,7 +66,7 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
       onClick: () => toggleEar(ear),
     }] : []),
     { separator: true },
-    { label: 'Sortir du groupe', icon: 'person', onClick: () => movePerson(person.id, null) },
+    { label: 'Sortir du groupe', icon: 'leave', onClick: () => movePerson(person.id, null) },
     { swatches: { colors: PALETTE, onPick: (color) => update({ color }) } },
     { separator: true },
     { label: 'Supprimer', icon: 'trash', danger: true, onClick: () => send({ t: 'person.delete', id: person.id }) },
