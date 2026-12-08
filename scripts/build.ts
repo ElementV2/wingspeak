@@ -49,6 +49,29 @@ function embedWeb() {
   console.log(`  ${files.length} fichiers intégrés`);
 }
 
+/**
+ * Marks the exe as a windowed program (PE subsystem 2) rather than a console one (3): Windows then
+ * opens no empty terminal next to WingSpeak. Bun's --windows-hide-console does not always do it.
+ */
+export function setWindowsGui(file: string) {
+  const fd = fs.openSync(file, 'r+');
+  try {
+    const head = Buffer.alloc(4096);
+    fs.readSync(fd, head, 0, head.length, 0);
+    const pe = head.readUInt32LE(0x3c);
+    if (head.toString('latin1', pe, pe + 4) !== 'PE\0\0') throw new Error(`${file} : en-tête PE introuvable`);
+    const at = pe + 24 + 68; // optional header, Subsystem field
+    const now = head.readUInt16LE(at);
+    if (now === 2) return;
+    if (now !== 3) throw new Error(`${file} : sous-système inattendu (${now})`);
+    const gui = Buffer.alloc(2);
+    gui.writeUInt16LE(2);
+    fs.writeSync(fd, gui, 0, 2, at);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 async function build() {
   if (!fs.existsSync('assets/app.ico')) await run(['bun', 'scripts/icon.ts'], 'Icône');
   await run(['bunx', 'vite', 'build', '--config', 'src/web/vite.config.ts'], 'Interface web');
@@ -68,6 +91,7 @@ async function build() {
     `--windows-version=${version.split('-')[0]}.0`,
     '--windows-description=WingSpeak — intercom par la console son',
   ], 'WingSpeak.exe');
+  setWindowsGui('dist/app/WingSpeak.exe');
 
   if (process.argv.includes('--no-installer')) return;
   const iscc = [
