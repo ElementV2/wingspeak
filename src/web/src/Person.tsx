@@ -4,7 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import type { ClientPresence, Person, Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
 import { send } from './api.ts';
-import { EditableText, Icon, Menu, Mute, Slider, fmtDb, initials, type MenuItem } from './ui.tsx';
+import { EditableText, Icon, Menu, Mute, Slider, Toggle, fmtDb, initials, type MenuItem } from './ui.tsx';
 
 export interface StripIndex {
   sources: Map<string, Strip>;
@@ -20,7 +20,7 @@ export function stripText(st: Strip | undefined, fallbackId: string | null, pers
   return redundant ? st.label : `${st.label} · ${n}`;
 }
 
-export function Avatar({ person, size = 22 }: { person: Pick<Person, 'name' | 'color'>; size?: number }) {
+export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'color'>; size?: number }) {
   return (
     <div className="person-dot" style={{ background: PALETTE[person.color % PALETTE.length], width: size, height: size, fontSize: size * 0.42 }}>
       {initials(person.name)}
@@ -28,8 +28,9 @@ export function Avatar({ person, size = 22 }: { person: Pick<Person, 'name' | 'c
   );
 }
 
-export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropTarget, online }: {
+export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy, dropTarget, online }: {
   person: Person;
+  hears: Person[] | undefined;
   strips: StripIndex;
   regie: boolean;
   me: boolean;
@@ -81,8 +82,8 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
             ) : (
               <span>{person.name}</span>
             )}
-            {me && <span className="pill quiet">Moi</span>}
-            {person.broadcast && <span className="pill warn">Parle à tous</span>}
+            {me && <span className="pill small quiet">Moi</span>}
+            {person.broadcast && <span className="pill small warn">Parle à tous</span>}
           </div>
           <div className="meta">
             <span title={mic ? `Micro : ${mic.label}${mic.name ? ' · ' + mic.name : ''}` : 'Micro'} style={person.micMuted ? { color: 'var(--red)' } : undefined}>
@@ -96,17 +97,6 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
           </div>
         </div>
         <div className="tools" onPointerDown={(e) => e.stopPropagation()}>
-          {regie && (
-            <button type="button" className={`iconbtn${person.broadcast ? ' active orange' : ''}`} aria-pressed={person.broadcast}
-              title="Parle à tous les groupes" aria-label="Parle à tous les groupes" onClick={() => update({ broadcast: !person.broadcast })}>
-              <Icon name="broadcast" size={15} />
-            </button>
-          )}
-          <button type="button" className={`iconbtn${person.hearSelf ? ' active' : ''}`} aria-pressed={person.hearSelf}
-            title="S’entendre soi-même" aria-label="S’entendre soi-même" disabled={!editable}
-            onClick={() => update({ hearSelf: !person.hearSelf })}>
-            <Icon name="self" size={15} />
-          </button>
           {person.mic && (
             <Mute icon="mic" on={person.micMuted} label={person.micMuted ? 'Rétablir le micro' : 'Couper le micro'}
               disabled={!editable} onClick={() => update({ micMuted: !person.micMuted })} />
@@ -125,34 +115,59 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
       </div>
       {open && editable && (
         <div className="details" onPointerDown={(e) => e.stopPropagation()}>
-          {regie && (
+          {(regie || me) && (
             <div className="assign">
-              <StripSelect kind="mic" value={person.mic} strips={strips} owner={person.id} onChange={(mic) => update({ mic })} />
-              <StripSelect kind="ear" value={person.ear} strips={strips} owner={person.id} onChange={(ear) => update({ ear })} />
+              <StripSelect kind="mic" regie={regie} value={person.mic} strips={strips} owner={person.id} onChange={(mic) => update({ mic })} />
+              <StripSelect kind="ear" regie={regie} value={person.ear} strips={strips} owner={person.id} onChange={(ear) => update({ ear })} />
+            </div>
+          )}
+          {person.ear && (
+            <div className="drow top">
+              <span className="label">Entend</span>
+              <span className="hears">
+                {hears && hears.length
+                  ? hears.map((h) => <span key={h.id} className="pill small quiet">{h.id === person.id ? 'Soi-même' : h.name}</span>)
+                  : <span className="tertiary">Personne pour l’instant</span>}
+              </span>
+            </div>
+          )}
+          {person.ear && person.mic && (
+            <div className="drow">
+              <span className="label grow">S’entendre soi-même</span>
+              <Toggle label="S’entendre soi-même" on={person.hearSelf} onChange={(hearSelf) => update({ hearSelf })} />
+            </div>
+          )}
+          {regie && person.mic && (
+            <div className="drow">
+              <span className="label grow">Parle à tous les groupes</span>
+              <Toggle label="Parle à tous les groupes" on={person.broadcast} onChange={(broadcast) => update({ broadcast })} />
             </div>
           )}
           {person.mic && (
-            <>
-              <span className="label">Niveau du micro</span>
+            <div className="dslider">
+              <div className="drow">
+                <span className="label grow">Niveau de son micro chez les autres</span>
+                <span className="value">{fmtDb(person.micDb)}</span>
+                {person.ear && <span className="mute-spacer" />}
+              </div>
               <Slider label="Niveau du micro dans les écoutes" value={person.micDb} min={-60} max={10} format={fmtDb}
                 onChange={(micDb, final) => final && update({ micDb })} />
-              <span className="value">{fmtDb(person.micDb)}</span>
-            </>
+            </div>
           )}
           {person.ear && ear && (
-            <>
-              <span className="label">Volume de l’écoute</span>
+            <div className="dslider">
+              <div className="drow">
+                <span className="label grow">Volume de son écoute</span>
+                <span className="value">{fmtDb(ear.faderDb)}</span>
+                <Mute on={ear.muted} label={ear.muted ? 'Rétablir l’écoute' : 'Couper l’écoute'} disabled={!online}
+                  onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />
+              </div>
               <Slider label="Volume de l’écoute" value={ear.faderDb ?? -90} min={-90} max={10} curve="fader" format={fmtDb}
                 disabled={!online || ear.faderDb === null}
                 onChange={(db, final) => send({ t: 'mix.fader', id: ear.id, db: final && db <= -89.5 ? -144 : db })} />
-              <span className="value" style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}>
-                {fmtDb(ear.faderDb)}
-                <Mute on={ear.muted} label={ear.muted ? 'Rétablir l’écoute' : 'Couper l’écoute'} disabled={!online}
-                  onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />
-              </span>
-            </>
+            </div>
           )}
-          {!person.mic && !person.ear && !regie && <span className="label">Aucun micro ni écoute attribué.</span>}
+          {!person.mic && !person.ear && <span className="label">Aucun micro ni écoute attribué.</span>}
         </div>
       )}
       {menu && <Menu anchor={menu} items={menuItems} onClose={() => setMenu(null)} />}
@@ -160,8 +175,9 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
   );
 }
 
-function StripSelect({ kind, value, strips, owner, onChange }: {
+function StripSelect({ kind, value, strips, owner, onChange, regie }: {
   kind: 'mic' | 'ear';
+  regie: boolean;
   value: string | null;
   strips: StripIndex;
   owner: string;
@@ -169,9 +185,9 @@ function StripSelect({ kind, value, strips, owner, onChange }: {
 }) {
   const list = [...(kind === 'mic' ? strips.sources : strips.mixes).values()];
   return (
-    <label className="pill" style={{ paddingRight: 0, gap: 2 }}>
+    <label className="pill">
       <Icon name={kind} size={12} />
-      <select className="select" style={{ textAlign: 'left', textAlignLast: 'left', height: 18, maxWidth: 210 }}
+      <select className="select"
         aria-label={kind === 'mic' ? 'Micro' : 'Écoute'}
         value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
         <option value="">{kind === 'mic' ? 'Aucun micro' : 'Aucune écoute'}</option>
@@ -179,7 +195,8 @@ function StripSelect({ kind, value, strips, owner, onChange }: {
           const who = strips.owner.get(st.id);
           const taken = who && who.id !== owner ? ` — ${who.name}` : '';
           const stereo = kind === 'ear' ? (st.stereo ? ' (stéréo)' : ' (mono)') : st.stereo ? ' (stéréo)' : '';
-          return <option key={st.id} value={st.id}>{`${st.label}${st.name ? ' · ' + st.name : ''}${stereo}${taken}`}</option>;
+          // Only the régie may take a strip from someone else.
+          return <option key={st.id} value={st.id} disabled={!!taken && !regie}>{`${st.label}${st.name ? ' · ' + st.name : ''}${stereo}${taken}`}</option>;
         })}
       </select>
     </label>

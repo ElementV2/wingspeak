@@ -22,10 +22,10 @@ export function Sidebar({ sources, mixes, strips }: { sources: Strip[]; mixes: S
 
   return (
     <aside className="sidebar" aria-label="Console">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div className="section-title" style={{ margin: 0 }}>Console</div>
+      <div className="head-row">
+        <div className="section-title">Console</div>
         {anyNamed && (
-          <Segmented label="Voies affichées" value={filter} onChange={setFilter} options={[['named', 'Nommées'], ['all', 'Toutes']]} />
+          <Segmented small label="Voies affichées" value={filter} onChange={setFilter} options={[['named', 'Nommées'], ['all', 'Toutes']]} />
         )}
       </div>
       <div className="search">
@@ -35,17 +35,17 @@ export function Sidebar({ sources, mixes, strips }: { sources: Strip[]; mixes: S
       <div className="strips">
         <div className="section-title">Micros et sources <span className="count">{src.length}</span></div>
         {src.map((s) => <StripItem key={s.id} strip={s} owner={strips.owner.get(s.id)?.name} />)}
-        {!src.length && <div className="tertiary" style={{ padding: '4px 8px' }}>Aucune voie</div>}
+        {!src.length && <div className="empty-line">Aucune voie</div>}
         <div className="section-title">Écoutes <span className="count">{mix.length}</span></div>
         {mix.map((s) => <StripItem key={s.id} strip={s} owner={strips.owner.get(s.id)?.name} />)}
-        {!mix.length && <div className="tertiary" style={{ padding: '4px 8px' }}>Aucune sortie</div>}
+        {!mix.length && <div className="empty-line">Aucune sortie</div>}
       </div>
       <div className="sidebar-foot">
-        <span className="tertiary" style={{ fontSize: 12, padding: '0 2px' }}>
+        <span className="hint">
           Glissez une voie sur une personne pour la lui attribuer, ou dans un groupe pour créer quelqu’un.
         </span>
-        <button type="button" className="btn" onClick={() => send({ t: 'auto.persons' })}>
-          <Icon name="wand" size={14} /> Créer les personnes depuis les noms
+        <button type="button" className="btn block" onClick={() => send({ t: 'auto.persons' })}>
+          <Icon name="wand" size={14} /> Créer depuis les noms
         </button>
       </div>
     </aside>
@@ -63,11 +63,11 @@ function StripItem({ strip, owner }: { strip: Strip; owner?: string }) {
       <span className="name">{strip.name || <span className="tertiary">Sans nom</span>}</span>
       {owner ? (
         <span className="owner" title={`Attribuée à ${owner}`}>
-          <Icon name="person" size={11} style={{ verticalAlign: -1, marginRight: 3 }} />
+          <Icon name="person" size={11} />
           {strip.name.toLowerCase().includes(owner.toLowerCase()) ? '' : owner}
         </span>
       ) : (output || strip.stereo) && (
-        <span className="pill" style={{ height: 18, fontSize: 11, padding: '0 6px' }}>{strip.stereo ? 'Stéréo' : 'Mono'}</span>
+        <span className="pill small">{strip.stereo ? 'Stéréo' : 'Mono'}</span>
       )}
     </div>
   );

@@ -200,14 +200,15 @@ export function Mute({ on, onClick, label, big, icon = 'speaker', disabled }: {
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: {
+export function Segmented<T extends string>({ value, options, onChange, label, small }: {
   value: T;
   options: [T, string][];
   onChange: (v: T) => void;
   label: string;
+  small?: boolean;
 }) {
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
+    <div className={`segmented${small ? ' small' : ''}`} role="radiogroup" aria-label={label}>
       {options.map(([v, text]) => (
         <button key={v} type="button" role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>
           {text}

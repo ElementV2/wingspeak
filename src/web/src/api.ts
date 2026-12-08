@@ -173,6 +173,9 @@ function onMessage(m: ServerMsg) {
     case 'toast':
       toast(m.kind, m.text);
       return;
+    case 'created':
+      if (identity) setIdentity({ ...identity, personId: m.personId });
+      return;
   }
 }
 

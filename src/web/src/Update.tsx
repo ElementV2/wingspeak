@@ -14,35 +14,34 @@ export function UpdateBanner() {
   if (u.stage === 'installing') {
     return (
       <div className="banner" role="status">
-        <span className="dot yellow pulse" /> Installation de WingSpeak {u.latest}… L’application redémarre et cette page se recharge toute seule.
+        <span className="dot yellow pulse" />
+        <span className="text">Installation de WingSpeak {u.latest}… L’application redémarre et cette page se recharge toute seule.</span>
       </div>
     );
   }
   if (role !== 'regie') return null;
   if (u.stage === 'downloading') {
     return (
-      <div className="banner" role="status">
+      <div className="banner blue" role="status">
         <Icon name="download" size={15} />
-        <span style={{ flex: 1 }}>Téléchargement de WingSpeak {u.latest}… {Math.round(u.progress * 100)} %</span>
-        <div style={{ width: 160, height: 4, borderRadius: 2, background: 'var(--track)' }}>
-          <div style={{ width: `${u.progress * 100}%`, height: 4, borderRadius: 2, background: 'var(--accent)' }} />
-        </div>
+        <span className="text">Téléchargement de WingSpeak {u.latest}… {Math.round(u.progress * 100)} %</span>
+        <div className="progress"><div style={{ width: `${u.progress * 100}%` }} /></div>
       </div>
     );
   }
   if (u.stage !== 'available' || !u.latest || u.latest === u.skipped || u.latest === later) return null;
   return (
-    <div className="banner" role="status" style={{ background: 'color-mix(in srgb, var(--accent) 12%, transparent)', borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)' }}>
-      <Icon name="download" size={15} style={{ color: 'var(--accent)' }} />
-      <span style={{ flex: 1 }}>
-        <b style={{ fontWeight: 600 }}>WingSpeak {u.latest}</b> est disponible <span className="secondary">(vous avez la {u.current})</span>
+    <div className="banner blue" role="status">
+      <Icon name="download" size={15} style={{ color: 'var(--accent)', flex: 'none' }} />
+      <span className="text">
+        <b>WingSpeak {u.latest}</b> est disponible <span className="secondary">(vous avez la {u.current})</span>
       </span>
       <button type="button" className="btn small ghost" onClick={() => send({ t: 'update.skip' })}>Ignorer cette version</button>
       <button type="button" className="btn small" onClick={() => setLater(u.latest)}>Plus tard</button>
       {u.canInstall ? (
         <button type="button" className="btn small primary" onClick={() => send({ t: 'update.install' })}>Mettre à jour</button>
       ) : u.page ? (
-        <a className="btn small primary" href={u.page} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Voir la version</a>
+        <a className="btn small primary" href={u.page} target="_blank" rel="noreferrer">Voir la version</a>
       ) : null}
     </div>
   );
@@ -80,7 +79,7 @@ export function UpdatePanel({ settings, set }: { settings: Settings; set: (p: Pa
         </div>
         {u?.stage === 'available' && u.notes && (
           <div className="row tall">
-            <div className="secondary" style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto', userSelect: 'text' }}>{u.notes}</div>
+            <div className="secondary notes">{u.notes}</div>
           </div>
         )}
         <div className="row">
@@ -95,7 +94,7 @@ export function UpdatePanel({ settings, set }: { settings: Settings; set: (p: Pa
         {u && !u.canInstall
           ? 'WingSpeak tourne depuis les sources : la mise à jour automatique ne fonctionne qu’avec la version installée.'
           : 'La mise à jour télécharge l’installateur depuis les releases GitHub de WingSpeak, vérifie son empreinte, puis redémarre l’application. Les navigateurs ouverts se reconnectent seuls.'}
-        {u?.page && <> <a href={u.page} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Notes de version</a></>}
+        {u?.page && <> <a className="link" href={u.page} target="_blank" rel="noreferrer">Notes de version</a></>}
       </p>
     </>
   );

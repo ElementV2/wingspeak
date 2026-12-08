@@ -236,19 +236,35 @@ export class Engine implements DriverHost {
     return p;
   }
 
-  handle(msg: ClientMsg, a: Actor) {
+  /** For people setting themselves up: a strip somebody else uses is not theirs to take. */
+  private ensureFree(field: 'mic' | 'ear', stripId: string | null | undefined, ownerId: string | null) {
+    if (!stripId) return;
+    const other = Object.values(this.data.persons).find((p) => p.id !== ownerId && p[field] === stripId);
+    if (other) throw new PermissionError(`${field === 'mic' ? 'Ce micro' : 'Cette écoute'} est déjà à ${other.name}`);
+  }
+
+  /** Returns the id of a person it created, so the server can tell the browser who it now is. */
+  handle(msg: ClientMsg, a: Actor): { createdId?: string } | void {
     switch (msg.t) {
       case 'person.create': {
-        this.requireRegie(a);
-        this.createPerson({ name: msg.name, mic: msg.mic, ear: msg.ear }, msg.roomId ?? null, msg.index);
-        return this.changedState();
+        // Anyone may set themselves up (name, their mic, their ear); the régie may create anybody.
+        if (a.role !== 'regie') {
+          if (!msg.self) throw new PermissionError('Réservé à la régie');
+          this.ensureFree('mic', msg.mic, null);
+          this.ensureFree('ear', msg.ear, null);
+        }
+        const p = this.createPerson({ name: msg.name, mic: msg.mic, ear: msg.ear }, a.role === 'regie' ? msg.roomId ?? null : null, msg.index);
+        this.changedState();
+        return { createdId: p.id };
       }
       case 'person.update': {
         const p = this.person(msg.id);
-        const selfFields = ['micMuted', 'hearSelf', 'micDb'];
+        const selfFields = ['micMuted', 'hearSelf', 'micDb', 'name', 'mic', 'ear', 'color'];
         if (a.role !== 'regie') {
           this.requireSelf(a, p.id);
           if (Object.keys(msg.patch).some((k) => !selfFields.includes(k))) throw new PermissionError('Réservé à la régie');
+          if ('mic' in msg.patch) this.ensureFree('mic', msg.patch.mic, p.id);
+          if ('ear' in msg.patch) this.ensureFree('ear', msg.patch.ear, p.id);
         }
         const patch = { ...msg.patch };
         if (patch.name !== undefined) patch.name = patch.name.trim().slice(0, 40) || p.name;

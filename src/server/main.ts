@@ -169,7 +169,13 @@ function onMessage(c: Client, msg: ClientMsg) {
   const autoBefore = store.data.settings.autoUpdate;
   const startBefore = store.data.settings.autostart;
   try {
-    engine.handle(msg, { role: c.role, personId: c.personId });
+    const result = engine.handle(msg, { role: c.role, personId: c.personId });
+    if (msg.t === 'person.create' && msg.self && result?.createdId) {
+      // This browser is now that person.
+      c.personId = result.createdId;
+      send(c, { t: 'created', personId: result.createdId });
+      queue('presence');
+    }
     if (store.data.settings.autoUpdate !== autoBefore) updater.setAutomatic(store.data.settings.autoUpdate);
     if (store.data.settings.autostart !== startBefore) {
       const want = store.data.settings.autostart;

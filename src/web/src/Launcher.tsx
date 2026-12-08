@@ -110,14 +110,13 @@ function QuitSheet({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <p className="secondary" style={{ margin: 0, lineHeight: 1.5, textAlign: 'center' }}>
+      <p className="message">
         {people
           ? `${people} personne${people > 1 ? 's' : ''} connectée${people > 1 ? 's' : ''} perdr${people > 1 ? 'ont' : 'a'} l’interface.`
           : 'Plus personne ne pourra changer les groupes.'}{' '}
         La console garde ses réglages : les écoutes restent comme elles sont.
-        <br />
-        <span className="tertiary">Réduire garde WingSpeak en marche dans la zone de notification.</span>
       </p>
+      <p className="message tertiary">Réduire garde WingSpeak en marche dans la zone de notification.</p>
     </Sheet>
   );
 }
@@ -131,8 +130,8 @@ function AppOptions() {
         <span className="grow">Lancer WingSpeak au démarrage de Windows</span>
         <Toggle label="Lancer WingSpeak au démarrage de Windows" on={s.autostart} onChange={(autostart) => set({ autostart })} />
       </div>
-      <div className="row" style={{ paddingLeft: 28 }}>
-        <span className="grow" style={s.autostart ? undefined : { color: 'var(--tertiary)' }}>Démarrer réduit dans la zone de notification</span>
+      <div className={`row indent${s.autostart ? '' : ' off'}`}>
+        <span className="grow">Démarrer réduit dans la zone de notification</span>
         <Toggle label="Démarrer réduit dans la zone de notification" on={s.startMinimized} disabled={!s.autostart}
           onChange={(startMinimized) => set({ startMinimized })} />
       </div>
@@ -165,7 +164,7 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
     <>
       <UpdateBanner />
       <div className="hero">
-        <img src="/icon.svg" width={64} height={64} alt="" />
+        <img src="/icon.svg" alt="" />
         <div className="stack">
           <span className="title">WingSpeak</span>
           <span className="secondary">Version {APP_VERSION} · serveur en marche</span>
@@ -173,62 +172,62 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
       </div>
 
       <div className="group">
-        <div className="row">
-          <Icon name="sliders" size={15} style={{ color: 'var(--secondary)' }} />
+        <button type="button" className="row link" onClick={() => onPane('console')}>
+          <span className="ico"><Icon name="sliders" size={15} /></span>
           <span className="grow">Console</span>
           <span className={`dot ${status.dot}`} />
-          <span className="secondary">{model}{info.kind !== 'sim' && info.ip ? ` · ${info.ip}` : ''} · {status.text}</span>
-          <button type="button" className="iconbtn" aria-label="Réglages de la console" onClick={() => onPane('console')}>
-            <Icon name="chevron" size={14} />
-          </button>
-        </div>
+          <span className="secondary trail">{model}{info.kind !== 'sim' && info.ip ? ` · ${info.ip}` : ''} · {status.text}</span>
+          <Icon name="chevron" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />
+        </button>
         <div className="row">
-          <Icon name="person" size={15} style={{ color: 'var(--secondary)' }} />
+          <span className="ico"><Icon name="person" size={15} /></span>
           <span className="grow">Personnes et groupes</span>
-          <span className="secondary tnum">{people} personne{people > 1 ? 's' : ''} · {state.rooms.length} groupe{state.rooms.length > 1 ? 's' : ''}</span>
+          <span className="secondary tnum trail">{people} personne{people > 1 ? 's' : ''} · {state.rooms.length} groupe{state.rooms.length > 1 ? 's' : ''}</span>
+          <span className="chev-spacer" />
         </div>
         <div className="row">
-          <Icon name="globe" size={15} style={{ color: 'var(--secondary)' }} />
+          <span className="ico"><Icon name="globe" size={15} /></span>
           <span className="grow">Connectés</span>
-          <span className="secondary tnum">{others.length ? others.map((c) => c.name).join(', ') : 'Personne pour l’instant'}</span>
+          <span className="secondary trail">{others.length ? others.map((c) => c.name).join(', ') : 'Personne pour l’instant'}</span>
+          <span className="chev-spacer" />
         </div>
-        <div className="row">
-          <Icon name="lock" size={15} style={{ color: 'var(--secondary)' }} />
+        <button type="button" className="row link" onClick={() => onPane('access')}>
+          <span className="ico"><Icon name="lock" size={15} /></span>
           <span className="grow">Code régie</span>
-          <span className="secondary">{state.settings.hasPin ? 'Activé' : 'Aucun'}</span>
-          <button type="button" className="iconbtn" aria-label="Régler le code régie" onClick={() => onPane('access')}>
-            <Icon name="chevron" size={14} />
-          </button>
-        </div>
+          <span className="secondary trail">{state.settings.hasPin ? 'Activé' : 'Aucun'}</span>
+          <Icon name="chevron" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />
+        </button>
       </div>
 
-      <div className="section-title" style={{ margin: '4px 4px -8px' }}>Rejoindre WingSpeak</div>
-      <div className="group share">
-        {url ? <Qr text={url} /> : <div className="qr empty">Aucun réseau</div>}
-        <div className="stack grow" style={{ gap: 8 }}>
-          <span className="secondary">Scannez avec un téléphone du même réseau, ou ouvrez cette adresse :</span>
-          {urls.length > 1 ? (
-            <select className="select field url" value={urlIndex} aria-label="Adresse à partager" onChange={(e) => setUrlIndex(Number(e.target.value))}>
-              {urls.map((u, k) => <option key={u} value={k}>{u.replace('http://', '')}</option>)}
-            </select>
-          ) : (
-            <span className="url tnum">{url.replace('http://', '')}</span>
-          )}
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn small" onClick={copy} disabled={!url}><Icon name="copy" size={12} /> Copier</button>
+      <section className="section">
+        <div className="section-title">Rejoindre WingSpeak</div>
+        <div className="group share">
+          {url ? <Qr text={url} /> : <div className="qr empty">Aucun réseau</div>}
+          <div className="stack grow">
+            <span className="secondary">Scannez avec un téléphone du même réseau, ou ouvrez cette adresse :</span>
+            {urls.length > 1 ? (
+              <select className="select boxed url" value={urlIndex} aria-label="Adresse à partager" onChange={(e) => setUrlIndex(Number(e.target.value))}>
+                {urls.map((u, k) => <option key={u} value={k}>{u.replace('http://', '')}</option>)}
+              </select>
+            ) : (
+              <span className="url tnum">{url.replace('http://', '')}</span>
+            )}
+            <button type="button" className="btn small" onClick={copy} disabled={!url}><Icon name="copy" size={12} /> Copier l’adresse</button>
           </div>
         </div>
-      </div>
+      </section>
 
-      <button type="button" className="btn primary large" onClick={() => send({ t: 'open.browser' })}>
-        Ouvrir l’interface
-      </button>
-      <p className="note" style={{ textAlign: 'center', margin: '-8px 0 0' }}>
-        Les groupes se gèrent dans l’interface, ouverte dans votre navigateur.
-      </p>
+      <section className="section">
+        <button type="button" className="btn primary large" onClick={() => send({ t: 'open.browser' })}>
+          Ouvrir l’interface
+        </button>
+        <p className="caption">Les groupes se gèrent dans l’interface, ouverte dans votre navigateur.</p>
+      </section>
 
-      <div className="section-title" style={{ margin: '4px 4px -8px' }}>Application</div>
-      <AppOptions />
+      <section className="section">
+        <div className="section-title">Application</div>
+        <AppOptions />
+      </section>
     </>
   );
 }

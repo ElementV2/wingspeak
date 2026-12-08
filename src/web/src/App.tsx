@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
@@ -38,6 +38,7 @@ export function App() {
   const role = useSnap((s) => s.role);
   const identity = useIdentity();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
 
   if (!state || !con) {
     return (
@@ -52,12 +53,42 @@ export function App() {
     <div className="app">
       <TitleBar info={con.info} regie={regie} onOptions={() => setSettingsOpen(true)} />
       <Board state={state} sources={con.topology.sources} mixes={con.topology.mixes} info={con.info} regie={regie}
-        meId={identity?.personId ?? null} connected={connected} onOptions={() => setSettingsOpen(true)} />
-      {!identity && <Join state={state} />}
+        meId={identity?.personId ?? null} connected={connected} onOptions={() => setSettingsOpen(true)} onJoin={() => setJoinOpen(true)} />
+      {(!identity || joinOpen) && <Join state={state} onDone={identity ? () => setJoinOpen(false) : undefined} />}
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       <Toasts />
     </div>
   );
+}
+
+/** True while the window is wide enough for the "Hors groupe" column on the right. */
+function useWide(query = '(min-width: 1101px)') {
+  const [wide, setWide] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const m = matchMedia(query);
+    const on = () => setWide(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, [query]);
+  return wide;
+}
+
+/** Who each person hears: the same rule as the server (routing.ts), to show it. */
+function useHearing(state: AppState): Map<string, Person[]> {
+  return useMemo(() => {
+    const roomOf = new Map<string, string>();
+    for (const r of state.rooms) for (const id of r.members) roomOf.set(id, r.id);
+    const all = Object.values(state.persons);
+    const out = new Map<string, Person[]>();
+    for (const listener of all) {
+      if (!listener.ear) continue;
+      const room = roomOf.get(listener.id);
+      out.set(listener.id, all.filter((sp) => sp.mic && !sp.micMuted && (sp.id === listener.id
+        ? listener.hearSelf
+        : sp.broadcast || (room !== undefined && roomOf.get(sp.id) === room))));
+    }
+    return out;
+  }, [state.rooms, state.persons]);
 }
 
 // ───────────── title bar ─────────────
@@ -84,7 +115,7 @@ function TitleBar({ info, regie, onOptions }: { info: ConsoleInfo; regie: boolea
     <header className="titlebar">
       <div className="brand">
         <img src="/icon.svg" alt="" />
-        WingSpeak
+        <span>WingSpeak</span>
       </div>
       <div className="status" role="status" aria-live="polite">
         <span className={`dot ${st.dot}`} />
@@ -113,7 +144,7 @@ function TitleBar({ info, regie, onOptions }: { info: ConsoleInfo; regie: boolea
 
 // ───────────── board ─────────────
 
-function Board({ state, sources, mixes, info, regie, meId, connected, onOptions }: {
+function Board({ state, sources, mixes, info, regie, meId, connected, onOptions, onJoin }: {
   state: AppState;
   sources: Strip[];
   mixes: Strip[];
@@ -122,6 +153,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions 
   meId: string | null;
   connected: boolean;
   onOptions: () => void;
+  onJoin: () => void;
 }) {
   const pending = useSnap((s) => s.pending);
   const presence = useSnap((s) => s.presence);
@@ -239,7 +271,9 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions 
   const activeStrip = drag?.active.startsWith('s:') ? strips.sources.get(drag.active.slice(2)) ?? strips.mixes.get(drag.active.slice(2)) : undefined;
   const me = meId ? state.persons[meId] : undefined;
 
-  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online };
+  const hearing = useHearing(state);
+  const wide = useWide();
+  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, hearing };
 
   const nameOf = (raw: string | number | undefined): string => {
     const id = String(raw ?? '');
@@ -271,15 +305,15 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions 
       onDragEnd={onDragEnd} onDragCancel={() => { send({ t: 'drag', personId: null }); finish(); }}>
       <div className={`body${regie ? '' : ' solo'}`}>
         {regie && <Sidebar sources={sources} mixes={mixes} strips={strips} />}
-        <main className="main">
+        <main className="rooms-area">
           {!connected && (
-            <div className="banner red" role="alert"><span className="dot red pulse" /> Connexion au serveur perdue, reconnexion…</div>
+            <div className="banner red" role="alert"><span className="dot red pulse" /><span className="text">Connexion au serveur perdue, reconnexion…</span></div>
           )}
           <UpdateBanner />
           {info.status !== 'online' && (
             <div className="banner" role="status">
               <span className={`dot ${statusText(info).dot}`} />
-              <span style={{ flex: 1 }}>
+              <span className="text">
                 {info.status === 'off'
                   ? info.error ?? 'Aucune console connectée.'
                   : info.status === 'lost'
@@ -289,26 +323,43 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions 
               {regie && <button type="button" className="btn small" onClick={onOptions}>Console…</button>}
             </div>
           )}
-          {!regie && <MePanel me={me} state={state} strips={strips} online={online} />}
-          <div className="board">
-            {state.rooms.map((r, k) => (
-              <RoomColumn key={r.id} room={r} index={k} count={state.rooms.length} over={overRoom === r.id} {...roomProps} />
-            ))}
-            <RoomColumn room={null} index={-1} count={0} over={overRoom === 'lobby'} {...roomProps} />
-            {regie && (
-              <button type="button" className="new-room" onClick={() => send({ t: 'room.create' })}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="plus" size={15} /> Nouveau groupe</span>
-              </button>
-            )}
-          </div>
+          {!regie && <MePanel me={me} state={state} strips={strips} online={online} onJoin={onJoin} />}
+          <section className="section">
+            <div className="head-row section-head">
+              <div className="section-title">Groupes <span className="count tnum">{state.rooms.length}</span></div>
+              {regie && (
+                <button type="button" className="btn small" onClick={() => send({ t: 'room.create' })}>
+                  <Icon name="plus" size={13} /> Nouveau groupe
+                </button>
+              )}
+            </div>
+            <div className="board">
+              {state.rooms.map((r, k) => (
+                <RoomColumn key={r.id} room={r} index={k} count={state.rooms.length} over={overRoom === r.id} {...roomProps} />
+              ))}
+              {!state.rooms.length && (
+                regie ? (
+                  <button type="button" className="new-room" onClick={() => send({ t: 'room.create' })}>
+                    <span><Icon name="plus" size={15} /> Créer un premier groupe</span>
+                  </button>
+                ) : <div className="new-room static">La régie n’a pas encore créé de groupe.</div>
+              )}
+              {!wide && <RoomColumn room={null} index={-1} count={0} over={overRoom === 'lobby'} {...roomProps} />}
+            </div>
+          </section>
         </main>
+        {wide && (
+          <aside className="lobby-area" aria-label="Hors groupe">
+            <RoomColumn room={null} index={-1} count={0} over={overRoom === 'lobby'} {...roomProps} />
+          </aside>
+        )}
       </div>
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.3, 0.8, 0.4, 1)' }}>
         {activePerson ? (
           <div className="overlay-card"><Avatar person={activePerson} /> {activePerson.name}</div>
         ) : activeStrip ? (
-          <div className="overlay-card">
-            <span style={{ width: 3, height: 16, borderRadius: 2, background: activeStrip.color ?? 'var(--tertiary)' }} />
+          <div className="overlay-card strip">
+            <span className="bar" style={activeStrip.color ? { background: activeStrip.color } : undefined} />
             <span className="tertiary tnum">{activeStrip.label}</span> {activeStrip.name || 'Sans nom'}
           </div>
         ) : null}
@@ -317,7 +368,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions 
   );
 }
 
-function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over }: {
+function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over, hearing }: {
   room: Room | null;
   index: number;
   count: number;
@@ -331,6 +382,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   overPerson: string | null;
   online: boolean;
   over: boolean;
+  hearing: Map<string, Person[]>;
 }) {
   const key = room?.id ?? 'lobby';
   const { setNodeRef } = useDroppable({ id: `c:${key}` });
@@ -346,15 +398,15 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   ] : [];
   const muted = members.filter((id) => state.persons[id]?.micMuted).length;
   return (
-    <section className={`room${room ? '' : ' lobby'}${over ? ' over' : ''}`} aria-label={room ? room.name : 'Hors groupe'}>
-      <div className="room-head">
+    <section className={`room section${room ? '' : ' lobby'}${over ? ' over' : ''}`} aria-label={room ? room.name : 'Hors groupe'}>
+      <div className="section-title">
         {room ? <span className="swatch" style={{ background: PALETTE[room.color % PALETTE.length] }} /> : <Icon name="person" size={13} style={{ color: 'var(--tertiary)' }} />}
-        <div className="title">
+        <span className="grow">
           {room ? (
             <EditableText value={room.name} disabled={!regie} onCommit={(name) => send({ t: 'room.update', id: room.id, patch: { name } })} />
           ) : 'Hors groupe'}
-          <span className="count tnum">{members.length}{muted ? ` · ${muted} coupé${muted > 1 ? 's' : ''}` : ''}</span>
-        </div>
+        </span>
+        <span className="count tnum">{members.length}{muted ? ` · ${muted} coupé${muted > 1 ? 's' : ''}` : ''}</span>
         {room && regie && (
           <button type="button" className="iconbtn" aria-label="Options du groupe" onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}>
             <Icon name="more" size={15} />
@@ -364,7 +416,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
       <div className="group" ref={setNodeRef}>
         <SortableContext id={`c:${key}`} items={members.map((id) => `p:${id}`)} strategy={verticalListSortingStrategy}>
           {members.map((id) => (
-            <PersonRow key={id} person={state.persons[id]!} strips={strips} regie={regie} me={id === meId}
+            <PersonRow key={id} person={state.persons[id]!} hears={hearing.get(id)} strips={strips} regie={regie} me={id === meId}
               canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} online={online} />
           ))}
         </SortableContext>
@@ -379,15 +431,16 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
 
 // ───────────── participant panel ─────────────
 
-function MePanel({ me, state, strips, online }: { me: Person | undefined; state: AppState; strips: StripIndex; online: boolean }) {
+function MePanel({ me, state, strips, online, onJoin }: { me: Person | undefined; state: AppState; strips: StripIndex; online: boolean; onJoin: () => void }) {
   if (!me) {
     return (
       <div className="group me-panel">
         <div className="who">
           <div className="big">Qui êtes-vous ?</div>
-          <div className="secondary">Choisissez votre nom pour couper votre micro et vous déplacer d’un groupe à l’autre.</div>
+          <div className="secondary">Choisissez votre micro et votre écoute, ou retrouvez-vous dans la liste.</div>
         </div>
         <WhoAmI state={state} />
+        <button type="button" className="btn primary" onClick={onJoin}>M’inscrire</button>
       </div>
     );
   }
@@ -408,11 +461,11 @@ function MePanel({ me, state, strips, online }: { me: Person | undefined; state:
       </div>
       {ear && (
         <div className="vol">
-          <Icon name="ear" size={15} style={{ color: 'var(--secondary)' }} />
+          <Icon name="ear" size={15} style={{ color: 'var(--secondary)', flex: 'none' }} />
           <Slider label="Volume de mon écoute" value={ear.faderDb ?? -90} min={-90} max={10} curve="fader" format={fmtDb}
             disabled={!online || ear.faderDb === null}
             onChange={(db, final) => send({ t: 'mix.fader', id: ear.id, db: final && db <= -89.5 ? -144 : db })} />
-          <span className="secondary tnum" style={{ minWidth: 62, textAlign: 'right' }}>{fmtDb(ear.faderDb)}</span>
+          <span className="value">{fmtDb(ear.faderDb)}</span>
           <Mute on={ear.muted} label={ear.muted ? 'Rétablir mon écoute' : 'Couper mon écoute'} disabled={!online}
             onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />
         </div>
@@ -431,8 +484,7 @@ export function WhoAmI({ state }: { state: AppState }) {
   const identity = useIdentity();
   const people = Object.values(state.persons).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   return (
-    <select className="select field" style={{ height: 28, textAlign: 'left', textAlignLast: 'left', paddingRight: 28 }}
-      aria-label="Je suis" value={identity?.personId ?? ''} onChange={(e) => setIdentityPerson(e.target.value || null)}>
+    <select className="select boxed" aria-label="Je suis" value={identity?.personId ?? ''} onChange={(e) => setIdentityPerson(e.target.value || null)}>
       <option value="">Choisir…</option>
       {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>

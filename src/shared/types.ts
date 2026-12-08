@@ -134,7 +134,7 @@ export type ClientMsg =
   | { t: 'hello'; name: string; pin?: string; personId?: string | null; launcher?: string }
   | { t: 'claim'; personId: string | null }
   | { t: 'drag'; personId: string | null }
-  | { t: 'person.create'; name?: string; mic?: string | null; ear?: string | null; roomId?: string | null; index?: number }
+  | { t: 'person.create'; name?: string; mic?: string | null; ear?: string | null; roomId?: string | null; index?: number; self?: boolean }
   | { t: 'person.update'; id: string; patch: Partial<Omit<Person, 'id'>> }
   | { t: 'person.delete'; id: string }
   | { t: 'person.move'; id: string; roomId: string | null; index: number }
@@ -168,6 +168,7 @@ export type ServerMsg =
   | { t: 'scan'; running: boolean; results: ScanResult[] }
   | { t: 'log'; lines: LogLine[]; reset?: boolean }
   | { t: 'update'; info: UpdateInfo }
+  | { t: 'created'; personId: string }
   | { t: 'toast'; kind: 'info' | 'error'; text: string };
 
 export const MIN_DB = -144;

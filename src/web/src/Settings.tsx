@@ -27,9 +27,6 @@ function RegieSettings({ onClose }: { onClose: () => void }) {
       }
       footer={
         <>
-          <button type="button" className="btn ghost" onClick={() => send({ t: 'server.quit' })}>
-            <Icon name="power" size={14} /> Arrêter le serveur
-          </button>
           <span className="spacer" />
           <button type="button" className="btn primary" onClick={onClose}>OK</button>
         </>
@@ -69,7 +66,7 @@ export function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>
         ) : (
           <div className="row">
             <span className="grow">Adresse IP</span>
-            <input className="field tnum" style={{ width: 150 }} placeholder="192.168.1.50" value={ip} inputMode="decimal"
+            <input className="field narrow tnum" placeholder="192.168.1.50" value={ip} inputMode="decimal"
               onChange={(e) => setIp(e.target.value)} onBlur={(e) => commitIp(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && commitIp((e.target as HTMLInputElement).value)} aria-label="Adresse IP de la console" />
             <button type="button" className="btn" disabled={scan.running} onClick={() => send({ t: 'console.scan' })}>
@@ -99,7 +96,7 @@ export function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>
           </div>
           {info.model && <div className="row"><span className="grow">Modèle</span><span className="secondary">{info.model}{info.name ? ` · ${info.name}` : ''}</span></div>}
           {info.firmware && <div className="row"><span className="grow">Firmware</span><span className="secondary tnum">{info.firmware}</span></div>}
-          {info.error && <div className="row"><span className="grow">Erreur</span><span style={{ color: 'var(--red)' }}>{info.error}</span></div>}
+          {info.error && <div className="row"><span className="grow">Erreur</span><span className="error-text">{info.error}</span></div>}
           <div className="row">
             <span className="grow">Voies lues</span>
             <span className="secondary tnum">{con.topology.sources.length} entrées · {con.topology.mixes.length} écoutes</span>
@@ -130,10 +127,10 @@ export function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>
           <Toggle label="Chacun s’entend par défaut" on={settings.hearSelfDefault} onChange={(hearSelfDefault) => set({ hearSelfDefault })} />
         </div>
         <div className="row">
-          <span style={{ width: 150 }}>Niveau par défaut</span>
+          <span className="label-col">Niveau par défaut</span>
           <Slider label="Niveau d’envoi par défaut" value={settings.defaultMicDb} min={-30} max={10} format={fmtDb}
             onChange={(defaultMicDb, final) => final && set({ defaultMicDb })} />
-          <span className="secondary tnum" style={{ minWidth: 64, textAlign: 'right' }}>{fmtDb(settings.defaultMicDb)}</span>
+          <span className="value">{fmtDb(settings.defaultMicDb)}</span>
         </div>
         <div className="row tall">
           <div className="stack grow">
@@ -216,8 +213,8 @@ export function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: s
       <div className="group">
         {urls.map((u) => (
           <div className="row" key={u}>
-            <Icon name="link" size={14} style={{ color: 'var(--secondary)' }} />
-            <span className="grow tnum" style={{ userSelect: 'text' }}>{u}</span>
+            <span className="ico"><Icon name="link" size={14} /></span>
+            <span className="grow tnum selectable">{u}</span>
             <button type="button" className="btn small" onClick={() => copy(u)}><Icon name="copy" size={12} /> Copier</button>
           </div>
         ))}
@@ -237,7 +234,7 @@ export function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: s
             <span>Code régie</span>
             <span className="hint">{hasPin ? 'Un code protège la régie.' : 'Aucun code : tout le monde a les droits de la régie.'}</span>
           </div>
-          <input className="field" style={{ width: 120 }} type="password" placeholder={hasPin ? 'Nouveau code' : 'Code'} value={pin}
+          <input className="field narrow" type="password" placeholder={hasPin ? 'Nouveau code' : 'Code'} value={pin}
             onChange={(e) => setPin(e.target.value)} aria-label="Nouveau code régie" />
           <button type="submit" className="btn">{pin || !hasPin ? 'Enregistrer' : 'Retirer'}</button>
         </div>
@@ -292,7 +289,7 @@ function Unlock({ onClose }: { onClose: () => void }) {
       <form className="group" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="row">
           <span className="grow">Code régie</span>
-          <input className="field" style={{ width: 140 }} type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} aria-label="Code régie" />
+          <input className="field narrow" type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} aria-label="Code régie" />
         </div>
       </form>
       <p className="note">La régie peut créer les groupes, attribuer micros et écoutes, et déplacer tout le monde.</p>

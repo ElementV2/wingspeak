@@ -75,11 +75,29 @@ test('participants only change themselves', async () => {
   engine.handle({ t: 'person.move', id: me!.id, roomId: store.data.rooms[0]!.id, index: 0 }, actor);
   expect(store.data.rooms[0]!.members).toContain(me!.id);
   expect(() => engine.handle({ t: 'person.update', id: other!.id, patch: { micMuted: true } }, actor)).toThrow(PermissionError);
-  expect(() => engine.handle({ t: 'person.update', id: me!.id, patch: { mic: 'ch:5' } }, actor)).toThrow(PermissionError);
+  // Their own strips: a free one is fine, someone else's is not.
+  engine.handle({ t: 'person.update', id: me!.id, patch: { mic: 'ch:5' } }, actor);
+  expect(store.data.persons[me!.id]!.mic).toBe('ch:5');
+  expect(() => engine.handle({ t: 'person.update', id: me!.id, patch: { ear: 'bus:2' } }, actor)).toThrow(PermissionError);
+  expect(() => engine.handle({ t: 'person.update', id: me!.id, patch: { broadcast: true } }, actor)).toThrow(PermissionError);
   expect(() => engine.handle({ t: 'room.create' }, actor)).toThrow(PermissionError);
   expect(() => engine.handle({ t: 'mix.fader', id: 'bus:2', db: 0 }, actor)).toThrow(PermissionError);
   engine.handle({ t: 'mix.fader', id: 'bus:1', db: -6 }, actor);
   expect(engine.driver.mix('bus:1')!.faderDb).toBe(-6);
+  engine.shutdown();
+});
+
+test('anyone can set themselves up with a free mic and ear', async () => {
+  const { engine, store } = await setup();
+  engine.handle({ t: 'person.create', name: 'Cadreur 1', mic: 'ch:1', ear: 'bus:1' }, regie);
+  const guest = { role: 'participant' as const, personId: null };
+  expect(() => engine.handle({ t: 'person.create', name: 'Intrus', mic: 'ch:1', ear: 'bus:9', self: true }, guest)).toThrow(PermissionError);
+  expect(() => engine.handle({ t: 'person.create', name: 'Sans self', mic: 'ch:2' }, guest)).toThrow(PermissionError);
+  const r = engine.handle({ t: 'person.create', name: 'Cadreur 2', mic: 'ch:2', ear: 'bus:2', self: true }, guest);
+  expect(r && r.createdId).toBeTruthy();
+  const me = store.data.persons[(r as { createdId: string }).createdId]!;
+  expect([me.name, me.mic, me.ear]).toEqual(['Cadreur 2', 'ch:2', 'bus:2']);
+  expect(store.data.lobby).toContain(me.id);
   engine.shutdown();
 });
 
