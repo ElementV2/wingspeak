@@ -1,11 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import type { Settings as S } from '../../shared/types.ts';
 import { APP_VERSION, send, toast, useSnap } from './api.ts';
 import { Toasts } from './App.tsx';
 import { AccessTab, ConsoleTab, LogTab, PresetsTab, RoutingTab } from './Settings.tsx';
 import { UpdateBanner, UpdatePanel } from './Update.tsx';
-import { Icon, type IconName } from './ui.tsx';
+import { Icon, Sheet, Toggle, type IconName } from './ui.tsx';
+
+// Functions the native window exposes to this page (window.ts). Absent in a normal browser.
+declare global {
+  interface Window {
+    wingspeakWindow?: (action: 'ready' | 'hide' | 'quit' | 'trayMinimize', value?: unknown) => Promise<unknown>;
+    __wingspeakClose?: () => void;
+  }
+}
+const native = (action: 'ready' | 'hide' | 'quit' | 'trayMinimize', value?: unknown) => {
+  void window.wingspeakWindow?.(action, value);
+};
 
 // The window WingSpeak.exe opens: a macOS-style preferences window for the person running the
 // régie PC. It is always régie (the server trusts its token), without a code.
@@ -24,7 +35,21 @@ const PANES: [Pane, IconName, string][] = [
 
 export function Launcher() {
   const [pane, setPane] = useState<Pane>('home');
+  const [confirmQuit, setConfirmQuit] = useState(false);
   const state = useSnap((s) => s.state);
+  const trayMinimize = state?.settings.trayMinimize;
+
+  // The window's close box asks this page; the page answers through the native functions.
+  useEffect(() => {
+    window.__wingspeakClose = () => setConfirmQuit(true);
+    native('ready');
+    return () => {
+      window.__wingspeakClose = undefined;
+    };
+  }, []);
+  useEffect(() => {
+    if (trayMinimize !== undefined) native('trayMinimize', trayMinimize);
+  }, [trayMinimize]);
   const con = useSnap((s) => s.console);
   const connected = useSnap((s) => s.connected);
   const update = useSnap((s) => s.update);
@@ -62,15 +87,59 @@ export function Launcher() {
         {pane === 'updates' && <UpdatePanel settings={state.settings} set={set} />}
         {pane === 'log' && <LogTab />}
       </main>
-      <footer className="prefs-foot">
-        <span className="tertiary" title="La console garde ses derniers réglages : les écoutes restent comme elles sont.">
-          Fermer cette fenêtre arrête WingSpeak.
-        </span>
-        <button type="button" className="btn small ghost" onClick={() => send({ t: 'server.quit' })}>
-          <Icon name="power" size={13} /> Arrêter
-        </button>
-      </footer>
+      {confirmQuit && <QuitSheet onClose={() => setConfirmQuit(false)} />}
       <Toasts />
+    </div>
+  );
+}
+
+/** FluxOMT's "quit?" alert: cancelling, hiding in the notification area, or quitting. */
+function QuitSheet({ onClose }: { onClose: () => void }) {
+  const people = useSnap((s) => s.presence.filter((c) => c.name !== 'Lanceur').length);
+  return (
+    <Sheet
+      title="Quitter WingSpeak ?"
+      narrow
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>Annuler</button>
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={() => { onClose(); native('hide'); }}>Réduire</button>
+          <button type="button" className="btn danger" autoFocus onClick={() => native('quit')}>Quitter</button>
+        </>
+      }
+    >
+      <p className="secondary" style={{ margin: 0, lineHeight: 1.5, textAlign: 'center' }}>
+        {people
+          ? `${people} personne${people > 1 ? 's' : ''} connectée${people > 1 ? 's' : ''} perdr${people > 1 ? 'ont' : 'a'} l’interface.`
+          : 'Plus personne ne pourra changer les groupes.'}{' '}
+        La console garde ses réglages : les écoutes restent comme elles sont.
+        <br />
+        <span className="tertiary">Réduire garde WingSpeak en marche dans la zone de notification.</span>
+      </p>
+    </Sheet>
+  );
+}
+
+function AppOptions() {
+  const s = useSnap((x) => x.state!.settings);
+  const set = (patch: Partial<S>) => send({ t: 'settings.update', patch });
+  return (
+    <div className="group">
+      <div className="row">
+        <span className="grow">Lancer WingSpeak au démarrage de Windows</span>
+        <Toggle label="Lancer WingSpeak au démarrage de Windows" on={s.autostart} onChange={(autostart) => set({ autostart })} />
+      </div>
+      <div className="row" style={{ paddingLeft: 28 }}>
+        <span className="grow" style={s.autostart ? undefined : { color: 'var(--tertiary)' }}>Démarrer réduit dans la zone de notification</span>
+        <Toggle label="Démarrer réduit dans la zone de notification" on={s.startMinimized} disabled={!s.autostart}
+          onChange={(startMinimized) => set({ startMinimized })} />
+      </div>
+      <div className="row">
+        <span className="grow">Réduire la fenêtre dans la zone de notification</span>
+        <Toggle label="Réduire la fenêtre dans la zone de notification" on={s.trayMinimize} onChange={(trayMinimize) => set({ trayMinimize })} />
+      </div>
     </div>
   );
 }
@@ -157,6 +226,9 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
       <p className="note" style={{ textAlign: 'center', margin: '-8px 0 0' }}>
         Les groupes se gèrent dans l’interface, ouverte dans votre navigateur.
       </p>
+
+      <div className="section-title" style={{ margin: '4px 4px -8px' }}>Application</div>
+      <AppOptions />
     </>
   );
 }

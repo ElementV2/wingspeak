@@ -1,6 +1,6 @@
 // The few Win32 calls the launcher window needs: a title bar that matches the page (FluxOMT's
 // colours), the app icon, centring, and bringing an existing window back to the front.
-import { dlopen, FFIType, ptr, type Pointer } from 'bun:ffi';
+import { dlopen, FFIType, JSCallback, ptr, type Pointer } from 'bun:ffi';
 import { spawnSync } from 'node:child_process';
 
 const wide = (s: string) => Buffer.from(s + '\0', 'utf16le');
@@ -102,10 +102,163 @@ export function focusWindow(title: string): boolean {
     const u = u32lib();
     const hwnd = u.FindWindowW(null, ptr(wide(title)));
     if (!hwnd) return false;
+    u.ShowWindow(hwnd, 5); // SW_SHOW: it may be hidden in the notification area
     if (u.IsIconic(hwnd)) u.ShowWindow(hwnd, 9); // SW_RESTORE
     u.SetForegroundWindow(hwnd);
     return true;
   } catch {
     return false;
   }
+}
+
+// ───────────── launcher window: window procedure, notification area, menu ─────────────
+
+
+let shell: ReturnType<typeof openShell> | null = null;
+function openShell() {
+  return dlopen('shell32.dll', {
+    Shell_NotifyIconW: { args: [FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
+  });
+}
+
+let ui: ReturnType<typeof openUi> | null = null;
+function openUi() {
+  return dlopen('user32.dll', {
+    SetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+    CallWindowProcW: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i64 },
+    RegisterWindowMessageW: { args: [FFIType.ptr], returns: FFIType.u32 },
+    CreatePopupMenu: { args: [], returns: FFIType.ptr },
+    AppendMenuW: { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+    SetMenuDefaultItem: { args: [FFIType.ptr, FFIType.u32, FFIType.u32], returns: FFIType.i32 },
+    TrackPopupMenuEx: { args: [FFIType.ptr, FFIType.u32, FFIType.i32, FFIType.i32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    DestroyMenu: { args: [FFIType.ptr], returns: FFIType.i32 },
+    PostMessageW: { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i32 },
+    GetCursorPos: { args: [FFIType.ptr], returns: FFIType.i32 },
+    GetSystemMetrics: { args: [FFIType.i32], returns: FFIType.i32 },
+    ShowWindow: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
+    SetForegroundWindow: { args: [FFIType.ptr], returns: FFIType.i32 },
+    LoadImageW: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32, FFIType.i32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
+  });
+}
+const uiLib = () => (ui ??= openUi()).symbols;
+
+export const WM_CLOSE = 0x0010;
+export const WM_SYSCOMMAND = 0x0112;
+export const SC_MINIMIZE = 0xf020;
+export const WM_TRAY = 0x8004; // WM_APP + 4, as FluxOMT
+
+/**
+ * Replaces the window procedure: `handler` sees every message first and returns a result to
+ * swallow it, or null to let the original procedure (webview's) handle it.
+ */
+export function subclassWindow(hwnd: Pointer, handler: (msg: number, wp: bigint, lp: bigint) => bigint | null): JSCallback {
+  const u = uiLib();
+  let previous: Pointer | null = null;
+  const cb = new JSCallback(
+    (h: Pointer, msg: number, wp: bigint, lp: bigint): bigint => {
+      try {
+        const r = handler(msg, wp, lp);
+        if (r !== null) return r;
+      } catch {
+        /* fall through to the default handling */
+      }
+      return BigInt(u.CallWindowProcW(previous, h, msg, wp, lp));
+    },
+    { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i64 },
+  );
+  previous = u.SetWindowLongPtrW(hwnd, -4 /* GWLP_WNDPROC */, cb.ptr) as Pointer;
+  return cb; // keep it referenced for as long as the window lives
+}
+
+export function registerMessage(name: string): number {
+  return uiLib().RegisterWindowMessageW(ptr(wide(name)));
+}
+
+export function showWindow(hwnd: Pointer, visible: boolean) {
+  const u = uiLib();
+  if (!visible) {
+    u.ShowWindow(hwnd, 0); // SW_HIDE
+    return;
+  }
+  u.ShowWindow(hwnd, 5); // SW_SHOW
+  u.ShowWindow(hwnd, 9); // SW_RESTORE
+  u.SetForegroundWindow(hwnd);
+}
+
+/** The icon in the notification area, as FluxOMT has it. */
+export class TrayIcon {
+  private data = new Uint8Array(976); // NOTIFYICONDATAW, x64
+  private view = new DataView(this.data.buffer);
+  private icon: Pointer | null;
+
+  constructor(private hwnd: Pointer, icoPath: string, private tip: string) {
+    const u = uiLib();
+    const size = u.GetSystemMetrics(49) || 16; // SM_CXSMICON
+    this.icon = u.LoadImageW(null, ptr(wide(icoPath)), 1, size, size, 0x10 /* LR_LOADFROMFILE */) as Pointer | null;
+  }
+
+  private reset(flags: number) {
+    this.data.fill(0);
+    const v = this.view;
+    v.setUint32(0, 976, true);
+    v.setBigUint64(8, BigInt(this.hwnd as unknown as number), true);
+    v.setUint32(16, 1, true); // uID
+    v.setUint32(20, flags, true);
+    v.setUint32(24, WM_TRAY, true);
+    if (this.icon) v.setBigUint64(32, BigInt(this.icon as unknown as number), true);
+  }
+
+  private str(offset: number, chars: number, s: string) {
+    const b = Buffer.from(s.slice(0, chars - 1), 'utf16le');
+    this.data.set(b, offset);
+  }
+
+  private call(op: number) {
+    return (shell ??= openShell()).symbols.Shell_NotifyIconW(op, ptr(this.data)) !== 0;
+  }
+
+  add(): boolean {
+    this.reset(0x1 | 0x2 | 0x4 | 0x80); // MESSAGE | ICON | TIP | SHOWTIP
+    this.str(40, 128, this.tip);
+    this.call(2); // NIM_DELETE, in case one was left by a crash
+    const ok = this.call(0); // NIM_ADD
+    if (ok) {
+      this.view.setUint32(816, 4, true); // NOTIFYICON_VERSION_4
+      this.call(4); // NIM_SETVERSION
+    }
+    return ok;
+  }
+
+  balloon(title: string, text: string) {
+    this.reset(0x10); // NIF_INFO
+    this.str(304, 256, text);
+    this.str(820, 64, title);
+    this.view.setUint32(948, 0x1 | 0x80, true); // NIIF_INFO | NIIF_RESPECT_QUIET_TIME
+    this.call(1); // NIM_MODIFY
+  }
+
+  remove() {
+    this.reset(0);
+    this.call(2);
+  }
+}
+
+/** A popup menu at the mouse; returns the chosen id, 0 when dismissed. */
+export function popupMenu(hwnd: Pointer, items: ({ id: number; text: string; default?: boolean } | null)[]): number {
+  const u = uiLib();
+  const menu = u.CreatePopupMenu() as Pointer;
+  for (const it of items) {
+    if (!it) u.AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, 0n, null);
+    else {
+      u.AppendMenuW(menu, 0 /* MF_STRING */, BigInt(it.id), ptr(wide(it.text)));
+      if (it.default) u.SetMenuDefaultItem(menu, it.id, 0);
+    }
+  }
+  const pt = new Int32Array(2);
+  u.GetCursorPos(ptr(pt));
+  u.SetForegroundWindow(hwnd); // otherwise the menu does not close when clicking elsewhere
+  const cmd = u.TrackPopupMenuEx(menu, 0x100 | 0x80 | 0x2 | 0x20 /* RETURNCMD | NONOTIFY | RIGHTBUTTON | BOTTOMALIGN */, pt[0]!, pt[1]!, hwnd, null);
+  u.PostMessageW(hwnd, 0, 0n, 0n); // WM_NULL
+  u.DestroyMenu(menu);
+  return cmd;
 }

@@ -62,6 +62,10 @@ Source: "{#SourceDir}\WingSpeak.exe"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\WingSpeak"; Filename: "{app}\WingSpeak.exe"
 Name: "{autodesktop}\WingSpeak"; Filename: "{app}\WingSpeak.exe"; Tasks: desktopicon
 
+[Registry]
+; "Lancer WingSpeak au démarrage de Windows" (set by the application): gone with the application
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "WingSpeak"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
+
 [Run]
 ; installed by hand: offer to start it
 Filename: "{app}\WingSpeak.exe"; Description: "{cm:LaunchProgram,WingSpeak}"; Flags: nowait postinstall skipifsilent

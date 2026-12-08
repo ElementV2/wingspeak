@@ -70,6 +70,9 @@ export interface Settings {
   enforce: boolean;           // put managed sends back when someone changes them on the desk
   wingSubscribe: boolean;     // instant feedback on WING, takes the single OSC subscription
   autoUpdate: boolean;        // look for a new release when the app starts
+  autostart: boolean;         // start WingSpeak with Windows (the Run key, read back at start-up)
+  startMinimized: boolean;    // when started with Windows, only the icon in the notification area
+  trayMinimize: boolean;      // minimising the launcher hides it in the notification area
   hasPin: boolean;            // read-only view of the régie PIN
 }
 

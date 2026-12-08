@@ -8,7 +8,9 @@ Fonctionne avec **Behringer WING, WING Compact, WING Rack** et **Behringer X32 /
 
 Téléchargez `WingSpeak-Setup-x.y.z.exe` depuis la [dernière version](https://github.com/ElementV2/wingspeak/releases/latest) et lancez-le sur le PC régie. Aucun droit administrateur n'est demandé.
 
-Au lancement, WingSpeak ouvre sa fenêtre : l'état de la console, un QR code et l'adresse à partager, le code régie, la console à utiliser, les mises à jour et le journal. **Ouvrir l'interface** lance la page des groupes dans le navigateur. Fermer la fenêtre arrête WingSpeak (la console garde ses derniers réglages) ; relancer WingSpeak alors qu'il tourne déjà ramène simplement sa fenêtre.
+Au lancement, WingSpeak ouvre sa fenêtre : l'état de la console, un QR code et l'adresse à partager, le code régie, la console à utiliser, les mises à jour et le journal. **Ouvrir l'interface** lance la page des groupes dans le navigateur.
+
+Comme FluxOMT, WingSpeak a son icône dans la zone de notification (clic : rouvrir la fenêtre ; clic droit : ouvrir, ouvrir l'interface, quitter). Réduire la fenêtre l'y range, et la croix demande s'il faut annuler, réduire ou quitter (la console garde ses derniers réglages). WingSpeak peut se lancer au démarrage de Windows, réduit. Relancer WingSpeak alors qu'il tourne déjà ramène simplement sa fenêtre.
 
 Au premier démarrage, Windows demande d'autoriser WingSpeak sur le réseau : acceptez au moins les **réseaux privés**, sinon les autres appareils et la console ne pourront pas lui parler.
 

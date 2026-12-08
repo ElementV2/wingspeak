@@ -6,6 +6,7 @@ import type { ClientMsg, ClientPresence, LogLine, Role, ServerMsg } from '../sha
 import { Engine, PermissionError, type Actor } from './engine.ts';
 import { Store, dataDir } from './store.ts';
 import { Updater } from './updater.ts';
+import { autostartEnabled, setAutostart } from './autostart.ts';
 import pkg from '../../package.json';
 
 const VERSION: string = pkg.version;
@@ -14,7 +15,7 @@ const args = process.argv.slice(2);
 // `WingSpeak.exe --window <url>`: this process is only the launcher window (see window.ts).
 if (args[0] === '--window' && args[1]) {
   const { runWindow } = await import('./window.ts');
-  await runWindow(args[1]);
+  await runWindow(args[1], { hidden: args.includes('--hidden'), trayMinimize: !args.includes('--no-tray-minimize') });
 }
 
 const dev = args.includes('--dev');
@@ -44,6 +45,8 @@ if (!dev) {
   console.error = write;
 }
 const port = Number(portArg) || store.data.settings.port || 8080;
+// The Run key is the truth (the user may have turned it off in Windows' startup apps).
+if (compiled) store.data.settings.autostart = autostartEnabled();
 
 interface Client extends ClientPresence {
   ws: ServerWebSocket<WsData>;
@@ -164,9 +167,18 @@ function onMessage(c: Client, msg: ClientMsg) {
       return;
   }
   const autoBefore = store.data.settings.autoUpdate;
+  const startBefore = store.data.settings.autostart;
   try {
     engine.handle(msg, { role: c.role, personId: c.personId });
     if (store.data.settings.autoUpdate !== autoBefore) updater.setAutomatic(store.data.settings.autoUpdate);
+    if (store.data.settings.autostart !== startBefore) {
+      const want = store.data.settings.autostart;
+      if (!compiled || !setAutostart(want, process.execPath)) {
+        store.data.settings.autostart = startBefore;
+        queue('state');
+        send(c, { t: 'toast', kind: 'error', text: compiled ? 'Impossible de modifier le démarrage avec Windows' : 'Seulement avec WingSpeak installé' });
+      }
+    }
   } catch (e) {
     const text = e instanceof Error ? e.message : String(e);
     send(c, { t: 'toast', kind: 'error', text });
@@ -203,7 +215,7 @@ let windowProc: Subprocess | null = null;
 let quitting = false;
 
 /** Opens the launcher window, or brings it to the front if it is already open. */
-function openWindow() {
+function openWindow(hidden = false) {
   if (process.platform !== 'win32') return;
   if (windowProc && windowProc.exitCode === null) {
     void import('./win32.ts').then((m) => m.focusWindow('WingSpeak'));
@@ -212,7 +224,8 @@ function openWindow() {
   // While developing, the page comes from Vite (which forwards /ws to this server).
   const origin = dev ? 'http://127.0.0.1:5173' : `http://127.0.0.1:${port}`;
   const url = `${origin}/?launcher=${launcherToken}`;
-  const cmd = compiled ? [process.execPath, '--window', url] : [process.execPath, Bun.main, '--window', url];
+  const flags = [...(hidden ? ['--hidden'] : []), ...(store.data.settings.trayMinimize ? [] : ['--no-tray-minimize'])];
+  const cmd = compiled ? [process.execPath, '--window', url, ...flags] : [process.execPath, Bun.main, '--window', url, ...flags];
   const proc = Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
   windowProc = proc;
   void proc.exited.then(() => {
@@ -276,14 +289,18 @@ try {
 } catch (e) {
   // Already running (double click on the .exe): show the open instance's window instead.
   console.error(`Port ${port} déjà utilisé : WingSpeak tourne sans doute déjà.`, e instanceof Error ? e.message : '');
-  if (!dev) await fetch(`http://127.0.0.1:${port}/api/window`, { method: 'POST' }).catch(() => undefined);
+  // This new process has the right to bring a window to the front; the running server may not.
+  const shown = !dev && (await import('./win32.ts')).focusWindow('WingSpeak');
+  if (!dev && !shown) await fetch(`http://127.0.0.1:${port}/api/window`, { method: 'POST' }).catch(() => undefined);
   process.exit(0);
 }
 
 console.log(`WingSpeak ${VERSION} — http://localhost:${port}`);
 for (const u of lanUrls()) console.log(`  sur le réseau : ${u}`);
 console.log(`  données : ${store.path}`);
-if ((!dev && !args.includes('--no-window')) || args.includes('--launcher')) openWindow();
+if ((!dev && !args.includes('--no-window')) || args.includes('--launcher')) {
+  openWindow(args.includes('--startup') && store.data.settings.startMinimized);
+}
 
 function shutdown() {
   if (quitting) return;

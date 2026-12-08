@@ -35,6 +35,9 @@ export const DEFAULT_SETTINGS: StoredSettings = {
   enforce: true,
   wingSubscribe: false,
   autoUpdate: true,
+  autostart: false,
+  startMinimized: true,
+  trayMinimize: true,
   pin: '',
   port: 8080,
 };
