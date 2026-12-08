@@ -212,3 +212,88 @@ test('deafen rules (Discord): one set of rules for the person, the régie and an
   expect(Object.values(store.data.persons).every((p) => p.micBeforeDeaf === undefined)).toBe(true);
   engine.shutdown();
 });
+
+test('"Parle à tous": every ear in every group, except where cut', async () => {
+  const { engine, sim, store } = await setup();
+  const on = (mic: string, ear: string) => sim.getSend(sim.source(mic)!, sim.mix(ear)!).on;
+  const muted = (ear: string) => sim.mix(ear)!.muted;
+  engine.handle({ t: 'room.create', name: 'Régie' }, regie);
+  engine.handle({ t: 'room.create', name: 'Plateau' }, regie);
+  const [salle, plateau] = store.data.rooms;
+  const make = (name: string, mic: string | null, ear: string | null, roomId: string | null) => {
+    engine.handle({ t: 'person.create', name, mic, ear, roomId }, regie);
+    return Object.values(store.data.persons).find((p) => p.name === name)!;
+  };
+  const real = make('Réal', 'ch:1', 'bus:1', salle!.id);
+  const cam1 = make('Cam 1', 'ch:2', 'bus:2', plateau!.id);
+  const cam2 = make('Cam 2', 'ch:3', 'bus:3', plateau!.id);
+  const seul = make('Seul', 'ch:4', 'bus:4', null); // in no group
+  const prod = make('Prod', 'ch:5', 'bus:5', salle!.id);
+  engine.handle({ t: 'person.update', id: real.id, patch: { broadcast: true } }, regie);
+  await wait(20);
+
+  // Heard in every group, and by the person in no group.
+  for (const ear of ['bus:2', 'bus:3', 'bus:4', 'bus:5']) expect(on('ch:1', ear)).toBe(true);
+  // Talking to all does not mean hearing all: the réal hears their own group only.
+  expect(on('ch:5', 'bus:1')).toBe(true);
+  expect(on('ch:2', 'bus:1')).toBe(false);
+  expect(on('ch:4', 'bus:1')).toBe(false);
+  // The others still only hear their own group.
+  expect(on('ch:2', 'bus:3')).toBe(true);
+  expect(on('ch:2', 'bus:5')).toBe(false);
+
+  // Cam 1 cuts their headphones: their bus is muted, they hear nobody, the réal included.
+  const asCam1 = { role: 'participant' as const, personId: cam1.id };
+  engine.handle({ t: 'mix.mute', id: 'bus:2', muted: true }, asCam1);
+  await wait(20);
+  expect(muted('bus:2')).toBe(true);
+  expect(store.data.persons[cam1.id]!.micMuted).toBe(true); // and their mic, as on Discord
+  expect(on('ch:2', 'bus:3')).toBe(false);
+  expect(muted('bus:3')).toBe(false); // nobody else is affected
+  expect(on('ch:1', 'bus:3')).toBe(true);
+  engine.handle({ t: 'mix.mute', id: 'bus:2', muted: false }, asCam1);
+  await wait(20);
+  expect(muted('bus:2')).toBe(false);
+  expect(on('ch:1', 'bus:2')).toBe(true);
+
+  // Cam 2 mutes the réal for themselves only.
+  engine.handle({ t: 'listen.set', listener: cam2.id, speaker: real.id, db: -144 }, { role: 'participant', personId: cam2.id });
+  await wait(20);
+  expect(on('ch:1', 'bus:3')).toBe(false);
+  expect(on('ch:1', 'bus:2')).toBe(true);
+  engine.handle({ t: 'listen.set', listener: cam2.id, speaker: real.id, db: null }, { role: 'participant', personId: cam2.id });
+  await wait(20);
+  expect(on('ch:1', 'bus:3')).toBe(true);
+
+  // The réal cuts their mic, then their headphones: silent everywhere.
+  engine.handle({ t: 'person.update', id: real.id, patch: { micMuted: true } }, regie);
+  await wait(20);
+  for (const ear of ['bus:2', 'bus:3', 'bus:4', 'bus:5']) expect(on('ch:1', ear)).toBe(false);
+  engine.handle({ t: 'person.update', id: real.id, patch: { micMuted: false } }, regie);
+  engine.handle({ t: 'mix.mute', id: 'bus:1', muted: true }, regie);
+  await wait(20);
+  for (const ear of ['bus:2', 'bus:3', 'bus:4', 'bus:5']) expect(on('ch:1', ear)).toBe(false);
+  engine.handle({ t: 'mix.mute', id: 'bus:1', muted: false }, regie);
+  await wait(20);
+  for (const ear of ['bus:2', 'bus:3', 'bus:4', 'bus:5']) expect(on('ch:1', ear)).toBe(true);
+
+  // Leaving a group changes nothing for a broadcaster; turning it off brings back the group rule.
+  engine.handle({ t: 'person.move', id: real.id, roomId: null, index: 0 }, regie);
+  await wait(20);
+  expect(on('ch:1', 'bus:2')).toBe(true);
+  expect(on('ch:4', 'bus:1')).toBe(false); // "Hors groupe" is not a group: its people do not hear each other
+  expect(on('ch:5', 'bus:1')).toBe(false); // nor their former group
+
+  // Back in the group and no longer talking to all: the group rule only.
+  engine.handle({ t: 'person.move', id: real.id, roomId: salle!.id, index: 0 }, regie);
+  engine.handle({ t: 'person.update', id: real.id, patch: { broadcast: false } }, regie);
+  await wait(20);
+  expect(on('ch:1', 'bus:5')).toBe(true);
+  for (const ear of ['bus:2', 'bus:3', 'bus:4']) expect(on('ch:1', ear)).toBe(false);
+
+  // Only the régie decides who talks to all.
+  expect(() => engine.handle({ t: 'person.update', id: seul.id, patch: { broadcast: true } }, { role: 'participant', personId: seul.id }))
+    .toThrow(PermissionError);
+  void prod;
+  engine.shutdown();
+});
