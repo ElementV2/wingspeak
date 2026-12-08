@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: StoredSettings = {
   autostart: false,
   startMinimized: true,
   trayMinimize: true,
+  nic: '',
   pin: '',
   port: 8080,
 };

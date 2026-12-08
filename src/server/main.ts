@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { ServerWebSocket, Subprocess } from 'bun';
 import type { ClientMsg, ClientPresence, LogLine, Role, ServerMsg } from '../shared/types.ts';
@@ -7,6 +6,7 @@ import { Engine, PermissionError, type Actor } from './engine.ts';
 import { Store, dataDir } from './store.ts';
 import { Updater } from './updater.ts';
 import { autostartEnabled, setAutostart } from './autostart.ts';
+import { listInterfaces, resolveNic } from './network.ts';
 import pkg from '../../package.json';
 
 const VERSION: string = pkg.version;
@@ -60,12 +60,14 @@ interface WsData {
 
 const clients = new Map<string, Client>();
 
+/** Addresses to give to the people joining: the chosen card's, or every card's. */
 function lanUrls(): string[] {
-  const out: string[] = [];
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) out.push(`http://${a.address}:${port}`);
-  }
-  return out;
+  const nic = resolveNic(store.data.settings.nic);
+  return (nic ? [nic] : listInterfaces()).map((n) => `http://${n.address}:${port}`);
+}
+
+function networkMsg(): ServerMsg {
+  return { t: 'network', interfaces: listInterfaces(), urls: lanUrls() };
 }
 
 function send(c: Client, msg: ServerMsg) {
@@ -133,6 +135,7 @@ function onMessage(c: Client, msg: ClientMsg) {
     send(c, { t: 'console', ...engine.consoleView() });
     if (c.role === 'regie') send(c, { t: 'scan', running: engine.scanning, results: engine.scanResults });
     send(c, { t: 'update', info: updater.info });
+    send(c, networkMsg());
     queue('presence');
     return;
   }
@@ -177,6 +180,7 @@ function onMessage(c: Client, msg: ClientMsg) {
       queue('presence');
     }
     if (store.data.settings.autoUpdate !== autoBefore) updater.setAutomatic(store.data.settings.autoUpdate);
+    if (msg.t === 'settings.update' && 'nic' in msg.patch) broadcast(networkMsg());
     if (store.data.settings.autostart !== startBefore) {
       const want = store.data.settings.autostart;
       if (!compiled || !setAutostart(want, process.execPath)) {

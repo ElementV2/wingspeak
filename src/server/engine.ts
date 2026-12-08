@@ -7,6 +7,7 @@ import { SimDriver } from './drivers/sim.ts';
 import { WingDriver } from './drivers/wing.ts';
 import { X32Driver } from './drivers/x32.ts';
 import { scanConsoles } from './discovery.ts';
+import { resolveNic } from './network.ts';
 import { computeRouting, type Desired } from './routing.ts';
 import type { Store, StoredSettings } from './store.ts';
 
@@ -78,7 +79,9 @@ export class Engine implements DriverHost {
     this.driver?.stop();
     this.managed.clear();
     this.wasReady = false;
-    const opts = { ip: s.ip.trim(), wingSubscribe: s.wingSubscribe };
+    const nic = resolveNic(s.nic);
+    if (s.nic && !nic) this.log('error', `Carte réseau « ${s.nic} » introuvable : toutes les cartes sont utilisées`);
+    const opts = { ip: s.ip.trim(), wingSubscribe: s.wingSubscribe, localAddress: nic?.address };
     if (s.consoleKind === 'sim') this.driver = new SimDriver(this, s.simModel);
     else if (s.consoleKind === 'wing') this.driver = new WingDriver(this, opts);
     else this.driver = new X32Driver(this, opts);
@@ -335,7 +338,7 @@ export class Engine implements DriverHost {
         const next: StoredSettings = { ...before, ...rest };
         if (pin !== undefined) next.pin = pin.trim();
         this.data.settings = next;
-        const restart = (['consoleKind', 'simModel', 'ip', 'wingSubscribe'] as const).some((k) => before[k] !== next[k]);
+        const restart = (['consoleKind', 'simModel', 'ip', 'wingSubscribe', 'nic'] as const).some((k) => before[k] !== next[k]);
         this.store.save();
         this.events.state();
         if (restart) this.startDriver();
@@ -352,7 +355,7 @@ export class Engine implements DriverHost {
         if (this.scanning) return;
         this.scanning = true;
         this.events.scan(true, this.scanResults);
-        scanConsoles().then((r) => {
+        scanConsoles(1500, resolveNic(this.data.settings.nic)).then((r) => {
           this.scanning = false;
           this.scanResults = r;
           this.events.scan(false, r);

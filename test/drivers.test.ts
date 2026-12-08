@@ -84,7 +84,7 @@ test('WING: identity, names, mono/stereo, node dumps and writes', async () => {
     }
     return null;
   });
-  const d = start(new WingDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port }));
+  const d = start(new WingDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: '127.0.0.1' }));
   await until(() => d.info.ready);
   expect(d.info.model).toBe('WING Compact');
   expect(d.info.firmware).toBe('3.0.6');
@@ -144,7 +144,7 @@ test('X32: identity, linked pairs, level law, writes and /xremote pushes', async
     if (a.endsWith('/fader')) return [a, [f(0.75)]];
     return null;
   });
-  const d = start(new X32Driver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port }));
+  const d = start(new X32Driver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: '127.0.0.1' }));
   await until(() => d.info.ready);
   expect(d.info.model).toBe('X32 Compact');
   await until(() => d.source('ch:1')?.stereo === true && d.mix('bus:3')?.stereo === true);

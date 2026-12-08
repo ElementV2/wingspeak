@@ -73,7 +73,14 @@ export interface Settings {
   autostart: boolean;         // start WingSpeak with Windows (the Run key, read back at start-up)
   startMinimized: boolean;    // when started with Windows, only the icon in the notification area
   trayMinimize: boolean;      // minimising the launcher hides it in the notification area
+  nic: string;                // network card (interface name) used for the console; '' = automatic
   hasPin: boolean;            // read-only view of the régie PIN
+}
+
+export interface NetInterface {
+  name: string;    // "Ethernet 2"
+  address: string; // IPv4
+  netmask: string;
 }
 
 export type UpdateStage = 'idle' | 'checking' | 'uptodate' | 'available' | 'downloading' | 'installing' | 'error';
@@ -169,6 +176,7 @@ export type ServerMsg =
   | { t: 'log'; lines: LogLine[]; reset?: boolean }
   | { t: 'update'; info: UpdateInfo }
   | { t: 'created'; personId: string }
+  | { t: 'network'; interfaces: NetInterface[]; urls: string[] }
   | { t: 'toast'; kind: 'info' | 'error'; text: string };
 
 export const MIN_DB = -144;

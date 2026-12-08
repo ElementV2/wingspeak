@@ -19,6 +19,8 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    // Windows + another drive: native file events get lost; polling never misses an edit.
+    watch: { usePolling: true, interval: 200 },
     proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } },
   },
 });

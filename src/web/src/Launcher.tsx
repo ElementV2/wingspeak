@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
-import qrcode from 'qrcode-generator';
+import { useEffect, useState } from 'react';
 import type { Settings as S } from '../../shared/types.ts';
 import { APP_VERSION, send, toast, useSnap } from './api.ts';
 import { Toasts } from './App.tsx';
@@ -159,8 +158,10 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
   const con = useSnap((s) => s.console)!;
   const presence = useSnap((s) => s.presence);
   const urls = useSnap((s) => s.urls);
-  const [urlIndex, setUrlIndex] = useState(0);
-  const url = urls[urlIndex] ?? urls[0] ?? '';
+  const interfaces = useSnap((s) => s.interfaces);
+  const url = urls[0] ?? '';
+  const nicMissing = !!state.settings.nic && !interfaces.some((n) => n.name === state.settings.nic);
+  const nicValue = state.settings.nic;
   const info = con.info;
   const people = Object.keys(state.persons).length;
   const others = presence.filter((c) => c.name !== 'Lanceur');
@@ -211,21 +212,30 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
       </div>
 
       <section className="section">
-        <div className="section-title">Rejoindre WingSpeak</div>
-        <div className="group share">
-          {url ? <Qr text={url} /> : <div className="qr empty">Aucun réseau</div>}
-          <div className="stack grow">
-            <span className="secondary">Scannez avec un téléphone du même réseau, ou ouvrez cette adresse :</span>
-            {urls.length > 1 ? (
-              <select className="select boxed url" value={urlIndex} aria-label="Adresse à partager" onChange={(e) => setUrlIndex(Number(e.target.value))}>
-                {urls.map((u, k) => <option key={u} value={k}>{u.replace('http://', '')}</option>)}
-              </select>
-            ) : (
-              <span className="url tnum">{url.replace('http://', '')}</span>
-            )}
-            <button type="button" className="btn small" onClick={copy} disabled={!url}><Icon name="copy" size={12} /> Copier l’adresse</button>
+        <div className="section-title">Réseau</div>
+        <div className="group">
+          <div className="row">
+            <span className="ico"><Icon name="globe" size={15} /></span>
+            <span className="grow">Carte réseau</span>
+            <select className="select boxed nic" value={nicValue} aria-label="Carte réseau"
+              onChange={(e) => send({ t: 'settings.update', patch: { nic: e.target.value } })}>
+              <option value="">Automatique (toutes)</option>
+              {interfaces.map((n) => <option key={n.name + n.address} value={n.name}>{`${n.name} · ${n.address}`}</option>)}
+              {nicMissing && <option value={state.settings.nic}>{`${state.settings.nic} (déconnectée)`}</option>}
+            </select>
+          </div>
+          <div className="row">
+            <span className="ico"><Icon name="link" size={15} /></span>
+            <span className="grow">Adresse à partager</span>
+            <span className="secondary tnum trail selectable">{url ? url.replace('http://', '') : 'Aucun réseau'}</span>
+            <button type="button" className="btn small" onClick={copy} disabled={!url}><Icon name="copy" size={12} /> Copier</button>
           </div>
         </div>
+        <p className="note">
+          {state.settings.nic
+            ? 'La console est jointe et cherchée par cette carte ; c’est son adresse que les participants ouvrent.'
+            : 'Choisissez la carte du réseau (ou du VLAN) de la console et des participants.'}
+        </p>
       </section>
 
       <section className="section">
@@ -236,25 +246,5 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
       </section>
 
     </>
-  );
-}
-
-/** QR code as SVG: dark modules on a white tile, as scanners expect, whatever the theme. */
-function Qr({ text }: { text: string }) {
-  const path = useMemo(() => {
-    const qr = qrcode(0, 'M');
-    qr.addData(text);
-    qr.make();
-    const n = qr.getModuleCount();
-    let d = '';
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
-    return { d, n };
-  }, [text]);
-  return (
-    <div className="qr" aria-label={`QR code de ${text}`} role="img">
-      <svg viewBox={`-2 -2 ${path.n + 4} ${path.n + 4}`} shapeRendering="crispEdges">
-        <path d={path.d} fill="#000" />
-      </svg>
-    </div>
   );
 }

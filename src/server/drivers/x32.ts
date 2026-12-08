@@ -54,7 +54,7 @@ export class X32Driver extends Driver {
 
   start() {
     this.setInfo({ status: 'connecting', error: null });
-    this.link = new OscLink(this.opts.ip, this.opts.port ?? PORT, (m) => this.onMessage(m), (e) => this.onError(e), 8, 5);
+    this.link = new OscLink(this.opts.ip, this.opts.port ?? PORT, (m) => this.onMessage(m), (e) => this.onError(e), 8, 5, this.opts.localAddress);
     this.host.log('info', `X32/M32 : connexion à ${this.opts.ip}:${PORT} (OSC)`);
     this.ticker = setInterval(() => this.tick(), 250);
     this.tick();

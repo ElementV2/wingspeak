@@ -21,6 +21,7 @@ export class OscLink {
     private onError: (e: Error) => void,
     private burst = 32,
     private gapMs = 1,
+    localAddress?: string,
   ) {
     this.sock = dgram.createSocket('udp4');
     this.sock.on('message', (data) => {
@@ -28,7 +29,8 @@ export class OscLink {
       if (m) this.onMessage(m);
     });
     this.sock.on('error', (e) => this.onError(e));
-    this.sock.bind(0);
+    // Bound to the chosen card, so packets leave on the console's network whatever the routes.
+    this.sock.bind(0, localAddress || undefined);
   }
 
   /** A change to the console: sent first, coalesced per address. */

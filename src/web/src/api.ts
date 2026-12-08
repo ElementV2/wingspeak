@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type {
-  AppState, ClientMsg, ClientPresence, ConsoleInfo, LogLine, Role, ScanResult, ServerMsg, Topology, UpdateInfo,
+  AppState, ClientMsg, ClientPresence, ConsoleInfo, LogLine, NetInterface, Role, ScanResult, ServerMsg, Topology, UpdateInfo,
 } from '../../shared/types.ts';
 
 export const APP_VERSION = __APP_VERSION__;
@@ -22,6 +22,7 @@ export interface Snap {
   launcher: boolean;
   port: number | null;
   urls: string[];
+  interfaces: NetInterface[];
   state: AppState | null;
   console: { info: ConsoleInfo; topology: Topology } | null;
   presence: ClientPresence[];
@@ -67,6 +68,7 @@ let snap: Snap = {
   launcher: false,
   port: null,
   urls: [],
+  interfaces: [],
   state: null,
   console: null,
   presence: [],
@@ -174,6 +176,9 @@ function onMessage(m: ServerMsg) {
       return;
     case 'toast':
       toast(m.kind, m.text);
+      return;
+    case 'network':
+      set({ interfaces: m.interfaces, urls: m.urls });
       return;
     case 'created':
       if (identity) setIdentity({ ...identity, personId: m.personId });

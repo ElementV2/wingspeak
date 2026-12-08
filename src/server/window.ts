@@ -61,7 +61,7 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
   }
 
   // Fixed size (no resizing, no maximise), like a preferences window: the Général pane fits exactly.
-  const view = new Webview(false, { width: 480, height: 640, hint: SizeHint.FIXED });
+  const view = new Webview(false, { width: 480, height: 600, hint: SizeHint.FIXED });
   view.title = WINDOW_TITLE;
   const hwnd = view.unsafeWindowHandle as Pointer;
   styleWindow(hwnd, dark);

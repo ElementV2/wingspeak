@@ -15,6 +15,7 @@ export interface DriverOptions {
   ip: string;
   wingSubscribe: boolean;
   port?: number; // tests only: the console's fixed port otherwise
+  localAddress?: string; // send from this network card (VLAN of the console)
 }
 
 /**
