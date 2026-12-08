@@ -135,7 +135,7 @@ function MySettings({ me, state, strips, online, onClose }: { me: Person; state:
           <div className="row">
             <span className="lbl">M’entendre</span>
             <Slider label="Volume de ma propre voix dans mon écoute" value={me.selfDb ?? me.micDb} min={-60} max={10} format={fmtDb}
-              disabled={!me.mic || !me.hearSelf} onChange={(selfDb, final) => final && update({ selfDb })} />
+              disabled={!me.mic || !me.hearSelf} onChange={(selfDb) => update({ selfDb })} />
             <span className="value">{me.hearSelf ? fmtDb(me.selfDb ?? me.micDb) : 'Coupé'}</span>
             <Toggle label="M’entendre moi-même" on={me.hearSelf} disabled={!me.mic || !me.ear} onChange={(hearSelf) => update({ hearSelf })} />
           </div>
@@ -168,22 +168,19 @@ export function UserVolume({ me, person, x, y, onClose }: { me: Person; person: 
         <Avatar person={person} size={28} />
         <div className="stack">
           <span className="uv-name">{person.name}</span>
-          <span className="uv-sub">Dans mon casque uniquement</span>
+          <span className="uv-sub">Dans mon casque uniquement · double-clic : 0 dB</span>
         </div>
       </div>
       <div className="uv-row">
         <Icon name="ear" size={15} />
         <Slider label={`Volume de ${person.name} dans mon casque`} value={muted ? -40 : current} min={-40} max={10} format={fmtDb}
-          disabled={muted} onChange={(db, final) => final && set(db)} />
+          disabled={muted} onChange={(db) => set(db)} />
         <span className="value">{muted ? 'Coupé' : fmtDb(current)}</span>
       </div>
       <hr />
       <button type="button" className={muted ? '' : 'danger'} onClick={() => set(muted ? null : -120)}>
         <Icon name={muted ? 'ear' : 'earOff'} size={14} /> {muted ? `Entendre ${person.name} à nouveau` : `Ne plus entendre ${person.name}`}
       </button>
-      {!muted && current !== 0 && (
-        <button type="button" onClick={() => set(null)}><Icon name="reset" size={14} /> Remettre à 0 dB</button>
-      )}
     </Popover>
   );
 }

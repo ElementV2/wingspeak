@@ -164,7 +164,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
               </div>
               {person.hearSelf && (
                 <Slider label="Volume de sa propre voix dans son écoute" value={person.selfDb ?? person.micDb} min={-60} max={10} format={fmtDb}
-                  onChange={(selfDb, final) => final && update({ selfDb })} />
+                  onChange={(selfDb) => update({ selfDb })} />
               )}
             </div>
           )}
@@ -182,7 +182,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
                 {person.ear && <span className="mute-spacer" />}
               </div>
               <Slider label="Niveau du micro dans les écoutes" value={person.micDb} min={-60} max={10} format={fmtDb}
-                onChange={(micDb, final) => final && update({ micDb })} />
+                onChange={(micDb) => update({ micDb })} />
             </div>
           )}
           {person.ear && ear && (
