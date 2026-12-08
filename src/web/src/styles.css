@@ -72,6 +72,8 @@
   --h-control: 28px;
   --h-lg: 36px;
   --h-row: 40px;
+  /* Width of the right-hand control of a settings row. */
+  --w-wide: 240px;
 
   /* Spacing: 4 · 8 · 12 · 16 · 20. Inside a panel, content and separators are inset by --inset. */
   --inset: 14px;
@@ -353,7 +355,12 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 .field.inline { height: 20px; margin: -1px 0; padding: 0 6px; width: 100%; font: inherit; }
 /* Two widths for fields and lists. */
 .field.narrow { width: 140px; }
-.field.wide, .select.boxed.wide { width: 220px; }
+.field.wide, .select.boxed.wide { width: var(--w-wide); }
+/* The right-hand column of a settings row, as wide as a "wide" list: a field, a value, with a small
+   button after it. Every row's control and its text start at the same place. */
+.row-end { width: var(--w-wide); flex: none; display: flex; align-items: center; gap: 8px; }
+.row-end > .field, .row-end > .select { flex: 1; width: auto; }
+.row-end-text { flex: 1; min-width: 0; padding-left: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field.wider, .select.boxed.wider { width: 270px; }
 
 .select {

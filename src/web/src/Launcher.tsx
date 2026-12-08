@@ -166,10 +166,12 @@ function PortRow() {
     <div className="row">
       <span className="ico"><Icon name="plug" size={15} /></span>
       <span className="grow">Port</span>
-      <input className={`field narrow tnum${valid ? '' : ' invalid'}`} inputMode="numeric" maxLength={5} aria-label="Port"
-        aria-invalid={!valid} value={value} onChange={(e) => setText(e.target.value.replace(/\D/g, ''))}
-        onKeyDown={(e) => e.key === 'Enter' && apply()} />
-      <button type="button" className="btn small" disabled={!valid || n === port} onClick={apply}>Appliquer</button>
+      <span className="row-end">
+        <input className={`field tnum${valid ? '' : ' invalid'}`} inputMode="numeric" maxLength={5} aria-label="Port"
+          aria-invalid={!valid} value={value} onChange={(e) => setText(e.target.value.replace(/\D/g, ''))}
+          onKeyDown={(e) => e.key === 'Enter' && apply()} />
+        <button type="button" className="btn small" disabled={!valid || n === port} onClick={apply}>Appliquer</button>
+      </span>
     </div>
   );
 }
@@ -245,8 +247,10 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
           <div className="row">
             <span className="ico"><Icon name="link" size={15} /></span>
             <span className="grow">Adresse à partager</span>
-            <span className="secondary tnum trail selectable">{url ? url.replace('http://', '') : 'Aucun réseau'}</span>
-            <button type="button" className="btn small" onClick={() => copyAddress(url)} disabled={!url}><Icon name="copy" size={12} /> Copier</button>
+            <span className="row-end">
+              <span className="row-end-text secondary tnum selectable">{url ? url.replace('http://', '') : 'Aucun réseau'}</span>
+              <button type="button" className="btn small" onClick={() => copyAddress(url)} disabled={!url}><Icon name="copy" size={12} /> Copier</button>
+            </span>
           </div>
         </div>
         <p className="note">

@@ -71,12 +71,14 @@ export function ConsoleTab({ settings }: { settings: S }) {
         ) : (
           <div className="row">
             <span className="grow">Adresse IP</span>
-            <input className="field narrow tnum" placeholder="192.168.1.50" value={ip} inputMode="decimal"
-              onChange={(e) => setIp(e.target.value)} onBlur={(e) => commitIp(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} aria-label="Adresse IP de la console" />
-            <button type="button" className="btn" disabled={scan.running} onClick={() => send({ t: 'console.scan' })}>
-              {scan.running ? 'Recherche…' : 'Rechercher'}
-            </button>
+            <span className="row-end">
+              <input className="field tnum" placeholder="192.168.1.50" value={ip} inputMode="decimal"
+                onChange={(e) => setIp(e.target.value)} onBlur={(e) => commitIp(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} aria-label="Adresse IP de la console" />
+              <button type="button" className="btn" disabled={scan.running} onClick={() => send({ t: 'console.scan' })}>
+                {scan.running ? 'Recherche…' : 'Rechercher'}
+              </button>
+            </span>
           </div>
         )}
         {settings.consoleKind !== 'sim' && scan.results.length > 0 && scan.results.map((r) => (
@@ -233,9 +235,11 @@ export function AccessTab({ hasPin }: { hasPin: boolean }) {
             <span>Code régie</span>
             <span className="hint">{hasPin ? 'Un code protège la régie.' : 'Aucun code : tout le monde a les droits de la régie.'}</span>
           </div>
-          <input className="field narrow" type="password" placeholder={hasPin ? 'Nouveau code' : 'Code'} value={pin}
-            onChange={(e) => setPin(e.target.value)} aria-label="Nouveau code régie" />
-          <button type="submit" className="btn">{pin || !hasPin ? 'Enregistrer' : 'Retirer'}</button>
+          <span className="row-end">
+            <input className="field" type="password" placeholder={hasPin ? 'Nouveau code' : 'Code'} value={pin}
+              onChange={(e) => setPin(e.target.value)} aria-label="Nouveau code régie" />
+            <button type="submit" className="btn">{pin || !hasPin ? 'Enregistrer' : 'Retirer'}</button>
+          </span>
         </div>
       </form>
       <p className="note">Sans le code, chacun peut couper son micro, régler son écoute et se déplacer entre les groupes, mais pas les autres.</p>
