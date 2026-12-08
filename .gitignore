@@ -3,3 +3,6 @@ dist/
 data/
 *.log
 src/server/assets.gen.ts
+
+# Bun compile leftovers
+*.bun-build
