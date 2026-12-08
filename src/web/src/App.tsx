@@ -7,13 +7,13 @@ import { NAME_MAX, type AppState, type ClientPresence, type ConsoleInfo, type Pe
 import { PALETTE } from '../../shared/colors.ts';
 import { movePerson, send, updatePerson, useIdentity, useSnap } from './api.ts';
 import { Avatar, PersonRow } from './Person.tsx';
-import { buildStripIndex, type StripIndex } from './strips.ts';
+import { StripFields, buildStripIndex, type StripIndex } from './strips.tsx';
 import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
 import { Sidebar, StripTag } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
 import { MeBar, SelfVolume, UserVolume } from './Me.tsx';
-import { Connecting, Icon, Menu, Notices, ServerLost, Sheet, Toasts, consoleModel, consoleStatus, useLasting, type MenuItem } from './ui.tsx';
+import { Connecting, Icon, Menu, Notices, Select, ServerLost, Sheet, Toasts, byName, consoleModel, consoleStatus, useLasting, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
 
@@ -35,9 +35,6 @@ function dragIds(e: DragOverEvent | DragEndEvent): { a: string; o: string | null
   return { a: String(e.active.id), o: e.over ? String(e.over.id) : null };
 }
 
-/** People sorted as one reads them: accents ignored, "Cadreur 2" before "Cadreur 10". */
-const byName = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
-
 export function App() {
   const connected = useSnap((s) => s.connected);
   const everConnected = useSnap((s) => s.everConnected);
@@ -56,8 +53,7 @@ export function App() {
       <Board state={state} sources={con.topology.sources} mixes={con.topology.mixes} info={con.info} regie={regie}
         meId={identity?.personId ?? null} connected={connected} onOptions={() => setSettingsOpen(true)} onJoin={() => setJoinOpen(true)} />
       {(!identity || joinOpen) && (
-        <Join state={state} current={identity?.personId ? state.persons[identity.personId] : undefined}
-          onDone={identity ? () => setJoinOpen(false) : undefined} />
+        <Join state={state} onDone={identity ? () => setJoinOpen(false) : undefined} />
       )}
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       <Toasts />
@@ -224,6 +220,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   const me = meId ? state.persons[meId] : undefined;
 
   const [roomSheet, setRoomSheet] = useState<{ room: Room | null } | null>(null);
+  const [personSheet, setPersonSheet] = useState(false);
   const [userVolume, setUserVolume] = useState<{ id: string; x: number; y: number } | null>(null);
   const meIsPerson = !!meId && !!state.persons[meId];
   const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, landed, online, onRename: (room: Room) => setRoomSheet({ room }),
@@ -265,9 +262,16 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
           <section className="section">
             <div className="head-row section-head">
               <div className="section-title">Groupes</div>
-              <button type="button" className="btn small" onClick={() => setRoomSheet({ room: null })}>
-                <Icon name="plus" size={13} /> Nouveau groupe
-              </button>
+              <span className="head-actions">
+                {regie && (
+                  <button type="button" className="btn small" onClick={() => setPersonSheet(true)}>
+                    <Icon name="person" size={13} /> Nouvelle personne
+                  </button>
+                )}
+                <button type="button" className="btn small" onClick={() => setRoomSheet({ room: null })}>
+                  <Icon name="plus" size={13} /> Nouveau groupe
+                </button>
+              </span>
             </div>
             <div className="board">
               {state.rooms.map((r, k) => (
@@ -290,6 +294,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
       {userVolume && me && userVolume.id !== me.id && state.persons[userVolume.id] && (
         <UserVolume me={me} person={state.persons[userVolume.id]!} x={userVolume.x} y={userVolume.y} onClose={() => setUserVolume(null)} />
       )}
+      {personSheet && <PersonSheet rooms={state.rooms} strips={strips} onClose={() => setPersonSheet(false)} />}
       {roomSheet && (
         <RoomSheet room={roomSheet.room} count={state.rooms.length} joining={!roomSheet.room && meIsPerson} onClose={() => setRoomSheet(null)} />
       )}
@@ -392,6 +397,50 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   );
 }
 
+/**
+ * The régie prepares someone: a name, their mic, their ear, their group. On arriving, they only pick
+ * their name in the list (Join). A strip somebody else has is taken from them.
+ */
+function PersonSheet({ rooms, strips, onClose }: { rooms: Room[]; strips: StripIndex; onClose: () => void }) {
+  const [name, setName] = useState('');
+  const [mic, setMic] = useState<string | null>(null);
+  const [ear, setEar] = useState<string | null>(null);
+  const [roomId, setRoomId] = useState('');
+  const strip = (mic && strips.sources.get(mic)) || (ear && strips.mixes.get(ear)) || undefined;
+  const placeholder = strip ? strip.name || strip.label : 'Ex. Cadreur 1';
+  const ready = !!(name.trim() || mic || ear);
+  const submit = () => {
+    if (!ready) return;
+    send({ t: 'person.create', name: name.trim() || undefined, mic, ear, roomId: roomId || null });
+    onClose();
+  };
+  return (
+    <Sheet title="Nouvelle personne" narrow onClose={onClose} footer={
+      <>
+        <button type="button" className="btn" onClick={onClose}>Annuler</button>
+        <button type="button" className="btn primary" disabled={!ready} onClick={submit}>Créer</button>
+      </>
+    }>
+      <form className="group" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <div className="row">
+          <span className="grow">Nom</span>
+          <input className="field wide" autoFocus value={name} maxLength={NAME_MAX} placeholder={placeholder}
+            onChange={(e) => setName(e.target.value)} aria-label="Nom" />
+        </div>
+        <StripFields mic={mic} ear={ear} onMic={setMic} onEar={setEar} index={strips} lockTaken={false}
+          labels={['Micro', 'Écoute']} none={['Aucun', 'Aucune']} />
+        <div className="row">
+          <span className="grow">Groupe</span>
+          <Select className="boxed wide" value={roomId} label="Groupe" onChange={setRoomId}
+            options={[{ value: '', label: 'Hors groupe' }, ...rooms.map((r) => ({ value: r.id, label: r.name }))]} />
+        </div>
+        <button type="submit" hidden />
+      </form>
+      <p className="note">En arrivant, la personne choisit simplement son nom dans la liste : tout est déjà réglé.</p>
+    </Sheet>
+  );
+}
+
 /** Naming a group: when opening one, and from its menu. */
 function RoomSheet({ room, count, joining, onClose }: { room: Room | null; count: number; joining: boolean; onClose: () => void }) {
   const [name, setName] = useState(room?.name ?? '');
@@ -438,8 +487,8 @@ function MePanel({ me, state, strips, online, onJoin }: {
     return (
       <div className="group me-panel empty">
         <div className="who">
-          <div className="big">Votre micro et votre écoute</div>
-          <div className="secondary">Choisissez-les pour couper votre micro, régler votre casque et rejoindre un groupe.</div>
+          <div className="big">Qui êtes-vous ?</div>
+          <div className="secondary">Choisissez votre nom pour couper votre micro, régler votre casque et rejoindre un groupe.</div>
         </div>
         <button type="button" className="btn primary" onClick={onJoin}>Choisir</button>
       </div>

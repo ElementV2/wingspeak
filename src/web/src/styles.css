@@ -249,6 +249,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 }
 
 .head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.head-actions { display: flex; align-items: center; gap: 8px; }
 
 /* Section headers sit 4px in from their panel, like macOS grouped forms. */
 .section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

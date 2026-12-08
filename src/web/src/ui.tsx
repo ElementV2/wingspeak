@@ -60,6 +60,9 @@ export function fmtDb(db: number | null | undefined): string {
   return `${db > 0.05 ? '+' : ''}${v} dB`;
 }
 
+/** Names sorted as one reads them: accents ignored, "Cadreur 2" before "Cadreur 10". */
+export const byName = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+
 export const fmtDateTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 export const fmtClock = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 

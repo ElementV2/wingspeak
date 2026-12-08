@@ -4,8 +4,8 @@ import { movePerson, patchIdentity, updatePerson } from './api.ts';
 import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, LevelSlider, SelfMonitorRow } from './Controls.tsx';
 import { Avatar } from './Person.tsx';
-import { routeLabel, routeText, stripOptions, type StripIndex } from './strips.ts';
-import { Icon, Mute, Popover, Select, Sheet } from './ui.tsx';
+import { StripFields, routeLabel, routeText, type StripIndex } from './strips.tsx';
+import { Icon, Mute, Popover, Sheet } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
 // two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
@@ -85,16 +85,8 @@ function MySettings({ me, strips, online, onClose }: { me: Person; strips: Strip
               onChange={(e) => setName(e.target.value)} onBlur={commitName}
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
           </div>
-          <div className="row">
-            <span className="grow">Mon micro</span>
-            <Select className="boxed wider" value={me.mic ?? ''} label="Mon micro" onChange={(v) => update({ mic: v || null })}
-              options={stripOptions({ kind: 'mic', index: strips, self: me.id, none: 'Aucun', lockTaken: true })} />
-          </div>
-          <div className="row">
-            <span className="grow">Mon écoute</span>
-            <Select className="boxed wider" value={me.ear ?? ''} label="Mon écoute" onChange={(v) => update({ ear: v || null })}
-              options={stripOptions({ kind: 'ear', index: strips, self: me.id, none: 'Aucune', lockTaken: true })} />
-          </div>
+          <StripFields mic={me.mic} ear={me.ear} onMic={(mic) => update({ mic })} onEar={(ear) => update({ ear })}
+            index={strips} self={me.id} lockTaken labels={['Mon micro', 'Mon écoute']} none={['Aucun', 'Aucune']} width="wider" />
         </div>
       </section>
 

@@ -5,7 +5,7 @@ import { PALETTE } from '../../shared/colors.ts';
 import { movePerson, send, updatePerson } from './api.ts';
 import { toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, MicLevelRow, SelfMonitorRow, SwitchRow } from './Controls.tsx';
-import { routeLabel, routeText, stripOptions, type StripIndex } from './strips.ts';
+import { routeLabel, routeText, stripOptions, type StripIndex } from './strips.tsx';
 import { EditableText, Icon, Menu, Mute, Select, fmtDb, initials, type IconName, type MenuItem } from './ui.tsx';
 
 export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'color'>; size?: number }) {
