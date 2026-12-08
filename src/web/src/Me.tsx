@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { LISTEN_MUTE_DB, MIN_DB, type AppState, type Person } from '../../shared/types.ts';
 import { patchIdentity, updatePerson } from './api.ts';
-import { setListen, toggleEar, toggleMic } from './audio.ts';
+import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, SelfMonitorRow } from './Controls.tsx';
 import { Avatar } from './Person.tsx';
 import { StripOptions, type StripIndex } from './strips.tsx';
@@ -113,47 +113,60 @@ function MySettings({ me, strips, online, onClose }: { me: Person; strips: Strip
 }
 
 /**
- * Right click on someone, as on Discord: their volume in MY headphones, or not hearing them at all.
- * Changes only this listener's mix (the send from their mic to my bus).
+ * The right-click popover on a person: their volume in MY headphones, and one action to stop or
+ * start hearing them. Drawn once, for someone else (Discord's user volume) and for myself (M'entendre).
  */
-export function UserVolume({ me, person, x, y, onClose }: { me: Person; person: Person; x: number; y: number; onClose: () => void }) {
-  const current = me.listen?.[person.id] ?? 0;
-  const muted = current <= LISTEN_MUTE_DB;
-  const set = (db: number | null) => setListen(me, person, db);
+function VolumePopover({ person, sub, label, on, db, onVolume, action, x, y, onClose }: {
+  person: Person;
+  sub: string;
+  label: string;
+  /** Heard at all; off, the slider sits at −∞ and moving it turns it back on. */
+  on: boolean;
+  db: number;
+  onVolume: (db: number) => void;
+  action: { stop: string; start: string; onToggle: () => void };
+  x: number;
+  y: number;
+  onClose: () => void;
+}) {
   return (
-    <Popover x={x} y={y} onClose={onClose} label={`Volume de ${person.name}`}>
+    <Popover x={x} y={y} onClose={onClose} label={label}>
       <div className="uv-head">
         <Avatar person={person} size={28} />
         <div className="stack">
           <span className="uv-name">{person.name}</span>
-          <span className="uv-sub">Dans mon casque uniquement · double-clic : 0 dB</span>
+          <span className="uv-sub">{sub} · double-clic : 0 dB</span>
         </div>
       </div>
       <div className="uv-row">
         <Icon name="ear" size={15} />
-        <DbSlider label={`Volume de ${person.name} dans mon casque`} value={muted ? MIN_DB : current} onChange={(db) => set(db)} />
-        <span className="value">{muted ? 'Coupé' : fmtDb(current)}</span>
+        <DbSlider label={label} value={on ? db : MIN_DB} onChange={onVolume} />
+        <span className="value">{on ? fmtDb(db) : 'Coupé'}</span>
       </div>
       <hr />
-      <button type="button" className={muted ? '' : 'danger'} onClick={() => set(muted ? null : MIN_DB)}>
-        <Icon name={muted ? 'ear' : 'earOff'} size={14} /> {muted ? `Entendre ${person.name} à nouveau` : `Ne plus entendre ${person.name}`}
+      <button type="button" className={on ? 'danger' : ''} onClick={action.onToggle}>
+        <Icon name={on ? 'earOff' : 'ear'} size={14} /> {on ? action.stop : action.start}
       </button>
     </Popover>
+  );
+}
+
+/** Right click on someone, as on Discord: only this listener's mix (the send from their mic to my bus). */
+export function UserVolume({ me, person, x, y, onClose }: { me: Person; person: Person; x: number; y: number; onClose: () => void }) {
+  const db = me.listen?.[person.id] ?? 0;
+  const on = db > LISTEN_MUTE_DB;
+  return (
+    <VolumePopover person={person} sub="Dans mon casque uniquement" label={`Volume de ${person.name} dans mon casque`}
+      on={on} db={db} onVolume={(v) => setListen(me, person, v)} x={x} y={y} onClose={onClose}
+      action={{ stop: `Ne plus entendre ${person.name}`, start: `Entendre ${person.name} à nouveau`, onToggle: () => setListen(me, person, on ? MIN_DB : null) }} />
   );
 }
 
 /** Right click on myself: my own voice in my headphones. */
 export function SelfVolume({ me, x, y, onClose }: { me: Person; x: number; y: number; onClose: () => void }) {
   return (
-    <Popover x={x} y={y} onClose={onClose} label="M’entendre">
-      <div className="uv-head">
-        <Avatar person={me} size={28} />
-        <div className="stack">
-          <span className="uv-name">{me.name}</span>
-          <span className="uv-sub">Ma propre voix dans mon casque · double-clic : 0 dB</span>
-        </div>
-      </div>
-      <div className="uv-row"><SelfMonitorRow person={me} /></div>
-    </Popover>
+    <VolumePopover person={me} sub="Ma propre voix dans mon casque" label="M’entendre : volume"
+      on={me.hearSelf} db={me.selfDb ?? me.micDb} onVolume={(selfDb) => setSelfMonitor(me, { selfDb, hearSelf: true })} x={x} y={y} onClose={onClose}
+      action={{ stop: 'Ne plus m’entendre', start: 'M’entendre', onToggle: () => setSelfMonitor(me, { hearSelf: !me.hearSelf }) }} />
   );
 }
