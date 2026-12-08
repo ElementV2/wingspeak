@@ -37,6 +37,9 @@ await first;
 
 const byName = (name: string) => Object.values(state!.persons).find((p) => p.name === name);
 
+// A fresh install: everyone from the console's strip names first (« Créer depuis les noms »).
+if (!Object.keys(state!.persons).length) await step({ t: 'auto.persons' });
+
 // Test people left by earlier tries
 for (const name of ['Ch 21']) {
   const p = byName(name);

@@ -259,7 +259,10 @@ export function AccessTab({ hasPin }: { hasPin: boolean }) {
           </span>
         </div>
       </form>
-      <p className="note">Sans le code, chacun peut couper son micro, régler son écoute et se déplacer entre les groupes, mais pas les autres.</p>
+      <p className="note">
+        Chacun gère tout seul ce qui le concerne : son micro, son casque, le volume de chacun, ses groupes.
+        Le code régie donne en plus la main sur tout le monde : déplacer, attribuer les micros et les écoutes, et les options.
+      </p>
     </>
   );
 }
