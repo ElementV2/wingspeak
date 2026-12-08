@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ConsoleKind, Settings as S } from '../../shared/types.ts';
-import { APP_VERSION, getIdentity, send, setIdentity, subscribeLog, toast, useSnap } from './api.ts';
+import { getIdentity, send, setIdentity, subscribeLog, toast, useSnap } from './api.ts';
 import { Icon, Segmented, Sheet, Slider, Toggle, fmtDb } from './ui.tsx';
 import { UpdatePanel } from './Update.tsx';
 
@@ -248,31 +248,41 @@ export function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: s
   );
 }
 
+const LOG_TAGS: Record<string, string> = { out: 'Envoi', in: 'Console', info: 'Info', error: 'Erreur' };
+
+/** Newest first. Stays on the newest lines, unless one scrolled down to read older ones. */
 export function LogTab() {
   const log = useSnap((s) => s.log);
   const ref = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef(0);
   useEffect(() => {
     subscribeLog(true);
     return () => subscribeLog(false);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
-    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const grown = el.scrollHeight - lastHeight.current;
+    if (el.scrollTop > 24 && grown > 0) el.scrollTop += grown; // reading older lines: keep them in place
+    else el.scrollTop = 0;
+    lastHeight.current = el.scrollHeight;
   }, [log]);
   const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const lines = [];
+  for (let k = log.length - 1; k >= 0; k--) {
+    const l = log[k]!;
+    lines.push(
+      <div key={`${l.t}-${k}`} className={`l ${l.dir}`}>
+        <span className="t tnum">{time.format(l.t)}</span>
+        <span className="tag">{LOG_TAGS[l.dir] ?? l.dir}</span>
+        <span className="msg">{l.text}</span>
+      </div>,
+    );
+  }
   return (
-    <>
-      <div className="group log" ref={ref}>
-        {log.map((l, k) => (
-          <div key={k} className={`l ${l.dir}`}>
-            <span className="t">{time.format(l.t)}</span>
-            {l.dir === 'out' ? '→ ' : l.dir === 'in' ? '← ' : ''}{l.text}
-          </div>
-        ))}
-        {!log.length && <div className="info">Rien pour l’instant.</div>}
-      </div>
-      <p className="note">→ ce que WingSpeak envoie à la console, ← ce qui a changé sur la console. Version {APP_VERSION}.</p>
-    </>
+    <div className="group log" ref={ref} aria-live="off">
+      {lines.length ? lines : <div className="empty-log">Rien pour l’instant.</div>}
+    </div>
   );
 }
 

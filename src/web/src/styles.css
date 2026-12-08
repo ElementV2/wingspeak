@@ -37,7 +37,7 @@
   --r-group: 10px;
   --r-control: 6px;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro', 'InterLocal', 'Inter', 'Segoe UI', system-ui, sans-serif;
-  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+  --mono: 'SF Mono', 'Cascadia Mono', 'Cascadia Code', ui-monospace, Consolas, monospace;
 }
 
 @media (prefers-color-scheme: light) {
@@ -725,20 +725,34 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   animation: pop 0.2s cubic-bezier(0.3, 0.8, 0.4, 1);
 }
 
-.log {
-  font: 11.5px/1.55 var(--mono);
-  height: 340px;
-  overflow: auto;
-  padding: 10px var(--inset);
-  user-select: text;
-  -webkit-user-select: text;
+/* Journal: fills the height it is given; time · coloured tag · message, newest first. */
+.log { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 0; user-select: text; -webkit-user-select: text; }
+.log .l {
+  display: grid;
+  grid-template-columns: 64px 62px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px var(--inset);
 }
-.log .l { white-space: pre-wrap; word-break: break-all; }
-.log .t { color: var(--tertiary); margin-right: 8px; }
-.log .out { color: var(--text); }
-.log .in { color: var(--green); }
-.log .info { color: var(--secondary); }
-.log .error { color: var(--red); }
+.log .l + .l { border-top: 1px solid color-mix(in srgb, var(--separator) 60%, transparent); }
+.log .t { color: var(--tertiary); font-size: 12px; }
+.log .tag {
+  justify-self: start;
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  background: var(--hover);
+  color: var(--secondary);
+}
+.log .msg { font: 400 12px/1.45 var(--mono); color: var(--text); word-break: break-word; }
+.log .out .tag { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.log .in .tag { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
+.log .error .tag { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
+.log .error .msg { color: var(--red); }
+.log .info .msg { font-family: var(--font); color: var(--secondary); }
+.log .empty-log { padding: 16px var(--inset); color: var(--tertiary); }
 
 .connecting { display: grid; place-items: center; height: 100%; color: var(--secondary); gap: 12px; align-content: center; }
 
