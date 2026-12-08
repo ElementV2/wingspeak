@@ -3,7 +3,7 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { LISTEN_MUTE_DB, type ClientPresence, type Person, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
 import { send } from './api.ts';
-import { EditableText, Icon, Menu, Mute, Slider, Toggle, fmtDb, initials, type MenuItem } from './ui.tsx';
+import { EditableText, Icon, Menu, Mute, DbSlider, Toggle, fmtDb, initials, type MenuItem } from './ui.tsx';
 
 export interface StripIndex {
   sources: Map<string, Strip>;
@@ -79,7 +79,11 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
       {...listeners}
       aria-roledescription={canDrag ? 'personne déplaçable' : 'personne'}
       aria-label={person.name}
-      onContextMenu={onContext ? (e) => { e.preventDefault(); onContext(e.clientX, e.clientY); } : undefined}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (onContext) onContext(e.clientX, e.clientY);
+        else if (regie) setMenu(new DOMRect(e.clientX, e.clientY, 0, 0)); // the régie gets the person's menu
+      }}
     >
       {draggedBy && <span className="pill accent by">{draggedBy.name} déplace…</span>}
       <div className="line">
@@ -165,7 +169,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
                 <Toggle label="S’entendre soi-même" on={person.hearSelf} onChange={(hearSelf) => update({ hearSelf })} />
               </div>
               {person.hearSelf && (
-                <Slider label="Volume de sa propre voix dans son écoute" value={person.selfDb ?? person.micDb} min={-60} max={10} format={fmtDb}
+                <DbSlider label="Volume de sa propre voix dans son écoute" value={person.selfDb ?? person.micDb}
                   onChange={(selfDb) => update({ selfDb })} />
               )}
             </div>
@@ -183,8 +187,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
                 <span className="value">{fmtDb(person.micDb)}</span>
                 {person.ear && <span className="mute-spacer" />}
               </div>
-              <Slider label="Niveau du micro dans les écoutes" value={person.micDb} min={-60} max={10} format={fmtDb}
-                onChange={(micDb) => update({ micDb })} />
+              <DbSlider label="Niveau du micro dans les écoutes" value={person.micDb} onChange={(micDb) => update({ micDb })} />
             </div>
           )}
           {person.ear && ear && (
@@ -195,9 +198,8 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
                 <Mute on={ear.muted} label={ear.muted ? 'Rétablir l’écoute' : 'Couper l’écoute'} disabled={!online}
                   onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />
               </div>
-              <Slider label="Volume de l’écoute" value={ear.faderDb ?? -90} min={-90} max={10} curve="fader" format={fmtDb}
-                disabled={!online || ear.faderDb === null}
-                onChange={(db, final) => send({ t: 'mix.fader', id: ear.id, db: final && db <= -89.5 ? -144 : db })} />
+              <DbSlider label="Volume de l’écoute" value={ear.faderDb} disabled={!online || ear.faderDb === null}
+                onChange={(db) => send({ t: 'mix.fader', id: ear.id, db })} />
             </div>
           )}
           {!person.mic && !person.ear && <span className="label">Aucun micro ni écoute attribué.</span>}

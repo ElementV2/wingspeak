@@ -878,3 +878,9 @@ button.row.link:hover { background: var(--hover); }
 .uv-row { display: flex; align-items: center; gap: 10px; padding: 4px 10px 8px; color: var(--secondary); }
 .uv-row .value { min-width: 56px; }
 .pill.mine-off { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+.uv-toggle { display: flex; align-items: center; gap: 10px; padding: 4px 10px 6px; }
+/* A switch inside a menu keeps its own look (menu buttons are full-width rows). */
+.menu button.toggle { width: 38px; height: 22px; padding: 0; border-radius: 11px; background: rgba(255, 255, 255, 0.2); }
+.menu button.toggle.on, .menu button.toggle.on:hover { background: var(--accent); }
+.menu button.toggle:not(.on):hover { background: rgba(255, 255, 255, 0.28); }
+@media (prefers-color-scheme: light) { .menu button.toggle:not(.on) { background: rgba(0, 0, 0, 0.16); } }

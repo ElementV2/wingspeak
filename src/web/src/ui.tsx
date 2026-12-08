@@ -375,3 +375,19 @@ export function Popover({ x, y, onClose, children, label }: { x: number; y: numb
     document.body,
   );
 }
+
+/**
+ * Every volume in WingSpeak uses this one scale: a console fader curve from −∞ to +10 dB, so 0 dB
+ * sits at the same place on every slider. All the way down is −∞ (sent as −144 dB).
+ */
+export function DbSlider({ value, onChange, disabled, label }: {
+  value: number | null | undefined;
+  onChange: (db: number, final: boolean) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <Slider label={label} value={value ?? -90} min={-90} max={10} curve="fader" format={fmtDb} disabled={disabled}
+      onChange={(db, final) => onChange(db <= -89.5 ? -144 : db, final)} />
+  );
+}

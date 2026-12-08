@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ConsoleKind, Settings as S } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity, subscribeLog, toast, useSnap } from './api.ts';
-import { Icon, Segmented, Sheet, Slider, Toggle, fmtDb } from './ui.tsx';
+import { DbSlider, Icon, Segmented, Sheet, Toggle, fmtDb } from './ui.tsx';
 import { UpdatePanel } from './Update.tsx';
 
 type Tab = 'console' | 'routing' | 'presets' | 'access' | 'updates' | 'log';
@@ -132,7 +132,7 @@ export function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>
         </div>
         <div className="row">
           <span className="label-col">Niveau par défaut</span>
-          <Slider label="Niveau d’envoi par défaut" value={settings.defaultMicDb} min={-30} max={10} format={fmtDb}
+          <DbSlider label="Niveau d’envoi par défaut" value={settings.defaultMicDb}
             onChange={(defaultMicDb, final) => final && set({ defaultMicDb })} />
           <span className="value">{fmtDb(settings.defaultMicDb)}</span>
         </div>

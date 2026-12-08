@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { LISTEN_MUTE_DB, type AppState, type Person, type Strip } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity } from './api.ts';
 import { Avatar, type StripIndex } from './Person.tsx';
-import { Icon, Popover, Sheet, Slider, Toggle, fmtDb } from './ui.tsx';
+import { DbSlider, Icon, Popover, Sheet, Toggle, fmtDb } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
 // two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
@@ -134,16 +134,16 @@ function MySettings({ me, state, strips, online, onClose }: { me: Person; state:
         <div className="group levels">
           <div className="row">
             <span className="lbl">M’entendre</span>
-            <Slider label="Volume de ma propre voix dans mon écoute" value={me.selfDb ?? me.micDb} min={-60} max={10} format={fmtDb}
+            <DbSlider label="Volume de ma propre voix dans mon écoute" value={me.selfDb ?? me.micDb}
               disabled={!me.mic || !me.hearSelf} onChange={(selfDb) => update({ selfDb })} />
             <span className="value">{me.hearSelf ? fmtDb(me.selfDb ?? me.micDb) : 'Coupé'}</span>
             <Toggle label="M’entendre moi-même" on={me.hearSelf} disabled={!me.mic || !me.ear} onChange={(hearSelf) => update({ hearSelf })} />
           </div>
           <div className="row">
             <span className="lbl">Volume du casque</span>
-            <Slider label="Volume de mon écoute" value={ear?.faderDb ?? -90} min={-90} max={10} curve="fader" format={fmtDb}
+            <DbSlider label="Volume de mon écoute" value={ear?.faderDb}
               disabled={!ear || !online || ear.faderDb === null}
-              onChange={(db, final) => ear && send({ t: 'mix.fader', id: ear.id, db: final && db <= -89.5 ? -144 : db })} />
+              onChange={(db) => ear && send({ t: 'mix.fader', id: ear.id, db })} />
             <span className="value">{fmtDb(ear?.faderDb)}</span>
             <span className="end-spacer" />
           </div>
@@ -173,14 +173,40 @@ export function UserVolume({ me, person, x, y, onClose }: { me: Person; person: 
       </div>
       <div className="uv-row">
         <Icon name="ear" size={15} />
-        <Slider label={`Volume de ${person.name} dans mon casque`} value={muted ? -40 : current} min={-40} max={10} format={fmtDb}
-          disabled={muted} onChange={(db) => set(db)} />
+        <DbSlider label={`Volume de ${person.name} dans mon casque`} value={muted ? -144 : current} onChange={(db) => set(db)} />
         <span className="value">{muted ? 'Coupé' : fmtDb(current)}</span>
       </div>
       <hr />
       <button type="button" className={muted ? '' : 'danger'} onClick={() => set(muted ? null : -120)}>
         <Icon name={muted ? 'ear' : 'earOff'} size={14} /> {muted ? `Entendre ${person.name} à nouveau` : `Ne plus entendre ${person.name}`}
       </button>
+    </Popover>
+  );
+}
+
+/** Right click on myself: my own voice in my headphones. */
+export function SelfVolume({ me, x, y, onClose }: { me: Person; x: number; y: number; onClose: () => void }) {
+  const update = (patch: Partial<Person>) => send({ t: 'person.update', id: me.id, patch });
+  return (
+    <Popover x={x} y={y} onClose={onClose} label="M’entendre">
+      <div className="uv-head">
+        <Avatar person={me} size={28} />
+        <div className="stack">
+          <span className="uv-name">{me.name}</span>
+          <span className="uv-sub">Ma propre voix dans mon casque · double-clic : 0 dB</span>
+        </div>
+      </div>
+      <div className="uv-row">
+        <Icon name="ear" size={15} />
+        <DbSlider label="Volume de ma propre voix dans mon écoute" value={me.selfDb ?? me.micDb}
+          disabled={!me.hearSelf} onChange={(selfDb) => update({ selfDb })} />
+        <span className="value">{me.hearSelf ? fmtDb(me.selfDb ?? me.micDb) : 'Coupé'}</span>
+      </div>
+      <hr />
+      <div className="uv-toggle">
+        <span className="grow">M’entendre</span>
+        <Toggle label="M’entendre moi-même" on={me.hearSelf} onChange={(hearSelf) => update({ hearSelf })} />
+      </div>
     </Popover>
   );
 }

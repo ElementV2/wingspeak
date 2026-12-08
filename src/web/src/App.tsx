@@ -11,7 +11,7 @@ import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
-import { MeBar, UserVolume } from './Me.tsx';
+import { MeBar, SelfVolume, UserVolume } from './Me.tsx';
 import { Icon, Menu, Sheet, initials, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
@@ -310,7 +310,10 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
           </section>
         </main>
       </div>
-      {userVolume && me && state.persons[userVolume.id] && (
+      {userVolume && me && userVolume.id === me.id && (
+        <SelfVolume me={me} x={userVolume.x} y={userVolume.y} onClose={() => setUserVolume(null)} />
+      )}
+      {userVolume && me && userVolume.id !== me.id && state.persons[userVolume.id] && (
         <UserVolume me={me} person={state.persons[userVolume.id]!} x={userVolume.x} y={userVolume.y} onClose={() => setUserVolume(null)} />
       )}
       {roomSheet && (
@@ -396,7 +399,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
           {members.map((id) => (
             <PersonRow key={id} person={state.persons[id]!} hears={hearing.get(id)} strips={strips} regie={regie} me={id === meId}
               mine={myself && id !== meId ? myself.listen?.[id] ?? 0 : undefined}
-              onContext={myself?.ear && id !== meId && state.persons[id]!.mic ? (x, y) => onUserVolume(id, x, y) : undefined}
+              onContext={myself?.ear && state.persons[id]!.mic ? (x, y) => onUserVolume(id, x, y) : undefined}
               canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} online={online} />
           ))}
         {!members.length && (
