@@ -55,8 +55,8 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
     /* default icon */
   }
 
-  // Fixed size (no resizing, no maximise), like a preferences window: the tallest pane (Général, 640 px
-  // with the port and network rows) fits with room below its button; the others are shorter.
+  // Fixed size (no resizing, no maximise), like a preferences window: the tallest pane (Général) fits
+  // exactly, with the same 20 px under its last line as above its first; the others are shorter.
   const view = new Webview(false, { width: LAUNCHER_SIZE.width, height: LAUNCHER_SIZE.height, hint: SizeHint.FIXED });
   view.title = WINDOW_TITLE;
   const hwnd = view.unsafeWindowHandle as Pointer;
