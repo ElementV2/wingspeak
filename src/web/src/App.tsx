@@ -441,7 +441,7 @@ export function WhoAmI({ state }: { state: AppState }) {
 
 // ───────────── toasts ─────────────
 
-function Toasts() {
+export function Toasts() {
   const toasts = useSnap((s) => s.toasts);
   return (
     <div className="toasts" aria-live="polite">

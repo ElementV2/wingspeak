@@ -5,6 +5,9 @@ import type {
 
 export const APP_VERSION = __APP_VERSION__;
 
+/** Set when this page is the launcher window opened by WingSpeak.exe itself. */
+export const LAUNCHER_TOKEN = new URLSearchParams(location.search).get('launcher');
+
 export interface Toast {
   id: number;
   kind: 'info' | 'error';
@@ -16,6 +19,8 @@ export interface Snap {
   everConnected: boolean;
   clientId: string | null;
   role: Role;
+  launcher: boolean;
+  port: number | null;
   urls: string[];
   state: AppState | null;
   console: { info: ConsoleInfo; topology: Topology } | null;
@@ -57,6 +62,8 @@ let snap: Snap = {
   everConnected: false,
   clientId: null,
   role: 'participant',
+  launcher: false,
+  port: null,
   urls: [],
   state: null,
   console: null,
@@ -111,8 +118,12 @@ function connect() {
 
 function hello() {
   // Before the person introduced themselves, connect as a guest so the join sheet can list people.
-  const id = identity ?? { name: 'Invité', pin: '', personId: null };
-  rawSend({ t: 'hello', name: id.name, pin: id.pin || undefined, personId: id.personId });
+  if (LAUNCHER_TOKEN) {
+    rawSend({ t: 'hello', name: 'Lanceur', launcher: LAUNCHER_TOKEN });
+  } else {
+    const id = identity ?? { name: 'Invité', pin: '', personId: null };
+    rawSend({ t: 'hello', name: id.name, pin: id.pin || undefined, personId: id.personId });
+  }
   if (wantsLog) rawSend({ t: 'log.subscribe', on: true });
 }
 
@@ -135,8 +146,8 @@ function onMessage(m: ServerMsg) {
         location.reload();
         return;
       }
-      set({ connected: true, everConnected: true, clientId: m.clientId, role: m.role, urls: m.urls });
-      if (identity?.pin && m.role !== 'regie') toast('error', 'Code régie incorrect');
+      set({ connected: true, everConnected: true, clientId: m.clientId, role: m.role, urls: m.urls, launcher: m.launcher, port: m.port });
+      if (!LAUNCHER_TOKEN && identity?.pin && m.role !== 'regie') toast('error', 'Code régie incorrect');
       return;
     case 'state': {
       // The person this browser claimed may have been deleted.

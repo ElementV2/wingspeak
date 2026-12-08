@@ -45,7 +45,7 @@ function RegieSettings({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>) => void }) {
+export function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>) => void }) {
   const con = useSnap((s) => s.console);
   const scan = useSnap((s) => s.scan);
   const [ip, setIp] = useState(settings.ip);
@@ -118,7 +118,7 @@ function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>) => vo
   );
 }
 
-function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>) => void }) {
+export function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>) => void }) {
   return (
     <>
       <div className="group">
@@ -172,7 +172,7 @@ function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>) => vo
   );
 }
 
-function PresetsTab() {
+export function PresetsTab() {
   const presets = useSnap((s) => s.state?.presets ?? []);
   const [name, setName] = useState('');
   const date = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
@@ -205,7 +205,7 @@ function PresetsTab() {
   );
 }
 
-function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: string }) => void }) {
+export function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: string }) => void }) {
   const urls = useSnap((s) => s.urls);
   const [pin, setPin] = useState('');
   const copy = (u: string) => {
@@ -247,7 +247,7 @@ function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: string }
   );
 }
 
-function LogTab() {
+export function LogTab() {
   const log = useSnap((s) => s.log);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

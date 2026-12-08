@@ -8,7 +8,9 @@ Fonctionne avec **Behringer WING, WING Compact, WING Rack** et **Behringer X32 /
 
 Téléchargez `WingSpeak-Setup-x.y.z.exe` depuis la [dernière version](https://github.com/ElementV2/wingspeak/releases/latest) et lancez-le sur le PC régie. Aucun droit administrateur n'est demandé.
 
-Au lancement, WingSpeak ouvre sa page dans le navigateur. Au premier démarrage, Windows demande d'autoriser WingSpeak sur le réseau : acceptez au moins les **réseaux privés**, sinon les autres appareils et la console ne pourront pas lui parler.
+Au lancement, WingSpeak ouvre sa fenêtre : l'état de la console, un QR code et l'adresse à partager, le code régie, la console à utiliser, les mises à jour et le journal. **Ouvrir l'interface** lance la page des groupes dans le navigateur. Fermer la fenêtre arrête WingSpeak (la console garde ses derniers réglages) ; relancer WingSpeak alors qu'il tourne déjà ramène simplement sa fenêtre.
+
+Au premier démarrage, Windows demande d'autoriser WingSpeak sur le réseau : acceptez au moins les **réseaux privés**, sinon les autres appareils et la console ne pourront pas lui parler.
 
 > Les exécutables ne sont pas signés. Si Windows affiche « Windows a protégé votre ordinateur », choisissez **Informations complémentaires**, puis **Exécuter quand même**.
 
@@ -50,6 +52,7 @@ Sans code régie, tout le monde est régie. Un code se définit dans **Options �
 ```powershell
 bun install
 bun run dev        # serveur (port 8080) + interface Vite (http://localhost:5173)
+                   # la fenêtre du lanceur : http://localhost:5173/?launcher=dev
 bun test           # tests
 bun run typecheck
 bun run build      # dist\app\WingSpeak.exe et dist\installer\WingSpeak-Setup-x.y.z.exe (Inno Setup 6)
@@ -58,5 +61,7 @@ bun run build      # dist\app\WingSpeak.exe et dist\installer\WingSpeak-Setup-x.
 Publier une version : changez `version` dans `package.json`, committez, puis poussez le tag correspondant (`git tag v0.2.0 && git push --tags`). Le workflow **Release** construit l'installateur et crée la release GitHub.
 
 Les données (personnes, groupes, configurations, options) sont dans `%APPDATA%\WingSpeak\wingspeak.json`, le journal dans `wingspeak.log` à côté.
+
+Fenêtre native : [webview](https://github.com/webview/webview) par [webview-bun](https://github.com/tr1ckydev/webview-bun) (MIT, intégré dans `src/server/webview`), sur WebView2 déjà présent dans Windows 10 et 11.
 
 Polices : [Inter](https://rsms.me/inter/) (SIL Open Font License), utilisée quand SF Pro n'est pas installée.

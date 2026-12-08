@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ServerWebSocket } from 'bun';
+import type { ServerWebSocket, Subprocess } from 'bun';
 import type { ClientMsg, ClientPresence, LogLine, Role, ServerMsg } from '../shared/types.ts';
 import { Engine, PermissionError, type Actor } from './engine.ts';
 import { Store, dataDir } from './store.ts';
@@ -10,8 +10,18 @@ import pkg from '../../package.json';
 
 const VERSION: string = pkg.version;
 const args = process.argv.slice(2);
+
+// `WingSpeak.exe --window <url>`: this process is only the launcher window (see window.ts).
+if (args[0] === '--window' && args[1]) {
+  const { runWindow } = await import('./window.ts');
+  await runWindow(args[1]);
+}
+
 const dev = args.includes('--dev');
 const portArg = args.find((a) => a.startsWith('--port='))?.split('=')[1];
+const compiled = /~BUN|\$bunfs/.test(Bun.main);
+/** Proves a connection comes from our own launcher window: it gets the régie without a code. */
+const launcherToken = dev ? 'dev' : crypto.randomUUID(); // fixed while developing, to preview it
 
 const store = new Store(dataDir(dev));
 
@@ -39,6 +49,7 @@ interface Client extends ClientPresence {
   ws: ServerWebSocket<WsData>;
   hello: boolean;
   wantsLog: boolean;
+  launcher: boolean;
 }
 interface WsData {
   id: string;
@@ -110,10 +121,11 @@ updater.setAutomatic(store.data.settings.autoUpdate);
 function onMessage(c: Client, msg: ClientMsg) {
   if (msg.t === 'hello') {
     c.hello = true;
-    c.name = String(msg.name || 'Invité').slice(0, 30);
-    c.role = engine.roleFor(msg.pin);
-    c.personId = msg.personId && engine.data.persons[msg.personId] ? msg.personId : null;
-    send(c, { t: 'welcome', clientId: c.id, role: c.role, urls: lanUrls(), version: VERSION });
+    c.launcher = !!msg.launcher && msg.launcher === launcherToken;
+    c.name = c.launcher ? 'Lanceur' : String(msg.name || 'Invité').slice(0, 30);
+    c.role = c.launcher ? 'regie' : engine.roleFor(msg.pin);
+    c.personId = !c.launcher && msg.personId && engine.data.persons[msg.personId] ? msg.personId : null;
+    send(c, { t: 'welcome', clientId: c.id, role: c.role, urls: lanUrls(), version: VERSION, launcher: c.launcher, port });
     send(c, { t: 'state', state: engine.appState() });
     send(c, { t: 'console', ...engine.consoleView() });
     if (c.role === 'regie') send(c, { t: 'scan', running: engine.scanning, results: engine.scanResults });
@@ -134,6 +146,9 @@ function onMessage(c: Client, msg: ClientMsg) {
     case 'log.subscribe':
       c.wantsLog = msg.on && c.role === 'regie';
       if (c.wantsLog) send(c, { t: 'log', lines: engine.history.slice(-300), reset: true });
+      return;
+    case 'open.browser':
+      if (c.role === 'regie') openBrowser(dev ? 'http://localhost:5173' : `http://localhost:${port}`);
       return;
     case 'update.check':
     case 'update.install':
@@ -184,6 +199,33 @@ function serveStatic(pathname: string): Response {
 
 // ───────────── server ─────────────
 
+let windowProc: Subprocess | null = null;
+let quitting = false;
+
+/** Opens the launcher window, or brings it to the front if it is already open. */
+function openWindow() {
+  if (process.platform !== 'win32') return;
+  if (windowProc && windowProc.exitCode === null) {
+    void import('./win32.ts').then((m) => m.focusWindow('WingSpeak'));
+    return;
+  }
+  // While developing, the page comes from Vite (which forwards /ws to this server).
+  const origin = dev ? 'http://127.0.0.1:5173' : `http://127.0.0.1:${port}`;
+  const url = `${origin}/?launcher=${launcherToken}`;
+  const cmd = compiled ? [process.execPath, '--window', url] : [process.execPath, Bun.main, '--window', url];
+  const proc = Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+  windowProc = proc;
+  void proc.exited.then(() => {
+    if (windowProc === proc) windowProc = null;
+    // Closing the launcher quits WingSpeak (the console keeps its settings). Not while developing.
+    if (!quitting && !dev) shutdown();
+  });
+}
+
+function isLoopback(ip: string | undefined) {
+  return !!ip && (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1');
+}
+
 function openBrowser(url: string) {
   if (process.platform === 'win32') Bun.spawn(['cmd', '/c', 'start', '', url], { stdout: 'ignore', stderr: 'ignore' });
   else Bun.spawn([process.platform === 'darwin' ? 'open' : 'xdg-open', url], { stdout: 'ignore', stderr: 'ignore' });
@@ -201,13 +243,19 @@ try {
         return new Response('WebSocket attendu', { status: 400 });
       }
       if (url.pathname === '/api/health') return Response.json({ ok: true, version: VERSION, console: engine.driver.info });
+      if (url.pathname === '/api/window' && req.method === 'POST') {
+        // A second double click on WingSpeak.exe: show the window of the one already running.
+        if (!isLoopback(srv.requestIP(req)?.address)) return new Response('Interdit', { status: 403 });
+        openWindow();
+        return Response.json({ ok: true });
+      }
       return serveStatic(url.pathname);
     },
     websocket: {
       idleTimeout: 60,
       open(ws) {
         clients.set(ws.data.id, {
-          ws, id: ws.data.id, name: '', role: 'participant' as Role, personId: null, dragging: null, hello: false, wantsLog: false,
+          ws, id: ws.data.id, name: '', role: 'participant' as Role, personId: null, dragging: null, hello: false, wantsLog: false, launcher: false,
         });
       },
       message(ws, raw) {
@@ -226,18 +274,21 @@ try {
     },
   });
 } catch (e) {
-  // Already running (double click on the .exe): show the open instance instead.
+  // Already running (double click on the .exe): show the open instance's window instead.
   console.error(`Port ${port} déjà utilisé : WingSpeak tourne sans doute déjà.`, e instanceof Error ? e.message : '');
-  if (!dev) openBrowser(`http://localhost:${port}`);
+  if (!dev) await fetch(`http://127.0.0.1:${port}/api/window`, { method: 'POST' }).catch(() => undefined);
   process.exit(0);
 }
 
 console.log(`WingSpeak ${VERSION} — http://localhost:${port}`);
 for (const u of lanUrls()) console.log(`  sur le réseau : ${u}`);
 console.log(`  données : ${store.path}`);
-if (!dev && !args.includes('--no-open')) openBrowser(`http://localhost:${port}`);
+if ((!dev && !args.includes('--no-window')) || args.includes('--launcher')) openWindow();
 
 function shutdown() {
+  if (quitting) return;
+  quitting = true;
+  windowProc?.kill();
   broadcast({ t: 'toast', kind: 'info', text: 'Le serveur WingSpeak s’est arrêté' });
   engine.shutdown();
   setTimeout(() => {

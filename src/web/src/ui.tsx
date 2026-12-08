@@ -27,6 +27,11 @@ const paths = {
   download: 'M12 4v11 M7.5 10.5 12 15l4.5-4.5 M5 19h14',
   power: 'M12 4v8 M7 6.5a7 7 0 1 0 10 0',
   grip: 'M9 7h.01 M15 7h.01 M9 12h.01 M15 12h.01 M9 17h.01 M15 17h.01',
+  house: 'M4 11.5 12 5l8 6.5 M6.5 10v9h11v-9 M10 19v-5h4v5',
+  sliders: 'M7 4v16 M17 4v16 M12 4v16 M5 15h4 M10 8h4 M15 13h4',
+  bookmark: 'M7 4h10v16l-5-4-5 4z',
+  list: 'M9 7h11 M9 12h11 M9 17h11 M4.5 7h.01 M4.5 12h.01 M4.5 17h.01',
+  globe: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Z M3 12h18 M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9 M12 3c-2.5 2.6-3.7 5.6-3.7 9s1.2 6.4 3.7 9',
 } as const;
 
 export type IconName = keyof typeof paths;

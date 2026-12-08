@@ -128,7 +128,7 @@ export interface LogLine {
 
 /** Messages from a browser to the server. */
 export type ClientMsg =
-  | { t: 'hello'; name: string; pin?: string; personId?: string | null }
+  | { t: 'hello'; name: string; pin?: string; personId?: string | null; launcher?: string }
   | { t: 'claim'; personId: string | null }
   | { t: 'drag'; personId: string | null }
   | { t: 'person.create'; name?: string; mic?: string | null; ear?: string | null; roomId?: string | null; index?: number }
@@ -153,11 +153,12 @@ export type ClientMsg =
   | { t: 'update.check' }
   | { t: 'update.install' }
   | { t: 'update.skip' }
-  | { t: 'server.quit' };
+  | { t: 'server.quit' }
+  | { t: 'open.browser' };
 
 /** Messages from the server to a browser. */
 export type ServerMsg =
-  | { t: 'welcome'; clientId: string; role: Role; urls: string[]; version: string }
+  | { t: 'welcome'; clientId: string; role: Role; urls: string[]; version: string; launcher: boolean; port: number }
   | { t: 'state'; state: AppState }
   | { t: 'console'; info: ConsoleInfo; topology: Topology }
   | { t: 'presence'; clients: ClientPresence[] }
