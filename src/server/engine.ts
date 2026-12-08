@@ -1,5 +1,5 @@
 import {
-  clampDb,
+  NAME_MAX, clampDb,
   type AppState, type ClientMsg, type ConsoleInfo, type LogLine, type Person, type Role, type Room, type ScanResult,
   type Settings, type Strip, type Topology,
 } from '../shared/types.ts';
@@ -11,12 +11,22 @@ import { X32Driver } from './drivers/x32.ts';
 import { scanConsoles } from './discovery.ts';
 import { resolveNic } from './network.ts';
 import { computeRouting, type Desired } from './routing.ts';
-import type { Store, StoredSettings } from './store.ts';
+import { cleanSettings, type Store, type StoredSettings } from './store.ts';
+import { plural } from '../shared/text.ts';
 
 export interface Actor {
   role: Role;
   personId: string | null;
+  /** The connection the request came from: its answers (toasts) go back there only. */
+  clientId?: string;
 }
+
+/** Log lines kept, and sent to a journal that opens. */
+export const LOG_HISTORY = 300;
+
+/** What may be set on a person, and by whom: anyone on themselves, the régie on anyone. */
+const SELF_FIELDS = ['micMuted', 'hearSelf', 'selfDb', 'name', 'mic', 'ear', 'color'] as const;
+const REGIE_FIELDS = [...SELF_FIELDS, 'broadcast', 'micDb'] as const;
 
 export interface EngineEvents {
   state(): void;
@@ -24,14 +34,13 @@ export interface EngineEvents {
   log(lines: LogLine[]): void;
   scan(running: boolean, results: ScanResult[]): void;
   toast(kind: 'info' | 'error', text: string, to?: Actor): void;
-  quit(): void;
 }
 
 const uid = () => crypto.randomUUID().replace(/-/g, '').slice(0, 10);
 
-/** Names of people, groups and configurations: trimmed, at most 40 characters, never empty. */
-function cleanName(name: string | undefined, fallback: string): string {
-  return name?.trim().slice(0, 40) || fallback;
+/** Names of people, groups and configurations: trimmed, at most NAME_MAX characters, never empty. */
+function cleanName(name: unknown, fallback: string): string {
+  return (typeof name === 'string' && name.trim().slice(0, NAME_MAX)) || fallback;
 }
 
 export class PermissionError extends Error {}
@@ -47,6 +56,8 @@ export class Engine implements DriverHost {
   scanResults: ScanResult[] = [];
   scanning = false;
   private wasReady = false;
+  /** Which strips exist (ids and stereo members): what routing depends on. */
+  private idsSignature = '';
 
   constructor(private store: Store, private events: EngineEvents) {
     this.startDriver();
@@ -59,7 +70,7 @@ export class Engine implements DriverHost {
   }
 
   appState(): AppState {
-    const { pin, port: _port, ...rest } = this.data.settings;
+    const { pin, ...rest } = this.data.settings;
     const settings: Settings = { ...rest, hasPin: !!pin };
     return {
       rooms: this.data.rooms,
@@ -81,14 +92,19 @@ export class Engine implements DriverHost {
 
   // ───────────── driver ─────────────
 
-  private startDriver() {
+  /**
+   * (Re)starts the driver. The sends the app manages are forgotten only for another console: on the
+   * same one, a reconnection still switches off the pairs of people deleted in the meantime.
+   */
+  private startDriver(otherConsole = true) {
     const s = this.data.settings;
     this.driver?.stop();
-    this.managed.clear();
+    if (otherConsole) this.managed.clear();
+    this.idsSignature = '';
     this.wasReady = false;
     const nic = resolveNic(s.nic);
     if (s.nic && !nic) this.log('error', `Carte réseau « ${s.nic} » introuvable : toutes les cartes sont utilisées`);
-    const opts = { ip: s.ip.trim(), wingSubscribe: s.wingSubscribe, localAddress: nic?.address };
+    const opts = { ip: s.ip.trim(), wingSubscribe: s.wingSubscribe, localAddress: () => resolveNic(this.data.settings.nic)?.address };
     if (s.consoleKind === 'sim') this.driver = new SimDriver(this, s.simModel);
     else if (s.consoleKind === 'wing') this.driver = new WingDriver(this, opts);
     else this.driver = new X32Driver(this, opts);
@@ -101,6 +117,13 @@ export class Engine implements DriverHost {
   /** DriverHost: the console changed. */
   changed(what: 'info' | 'topology' | 'sends') {
     if (what !== 'sends') this.events.console();
+    // Names, colours, faders change often; routing only depends on which strips exist.
+    if (what === 'topology') {
+      const t = this.driver.topology;
+      const ids = [...t.sources, ...t.mixes].map((st) => `${st.id}:${st.members.join('+')}`).join(',');
+      if (ids === this.idsSignature) what = 'info';
+      else this.idsSignature = ids;
+    }
     const live = this.driver.info.status === 'online' && this.driver.info.ready;
     if (live && !this.wasReady) {
       this.wasReady = true;
@@ -119,7 +142,7 @@ export class Engine implements DriverHost {
   log(dir: LogLine['dir'], text: string) {
     const line = { t: Date.now(), dir, text };
     this.history.push(line);
-    if (this.history.length > 800) this.history.splice(0, this.history.length - 800);
+    if (this.history.length > LOG_HISTORY) this.history.splice(0, this.history.length - LOG_HISTORY);
     this.logBuf.push(line);
     if (!this.logTimer) {
       this.logTimer = setTimeout(() => {
@@ -146,17 +169,19 @@ export class Engine implements DriverHost {
   reconcile() {
     const d = this.driver;
     if (d.info.status !== 'online' || !d.info.ready) return;
+    // Every pair of a mic and an ear assigned to someone is the app's; the ones it no longer manages
+    // (mic or ear unassigned, person deleted) are switched off once.
     const want = computeRouting(this.data.rooms, this.data.persons);
-    // Pairs the app no longer manages (mic or ear unassigned, person deleted) are switched off once.
+    const next = new Map<string, Desired>();
     for (const [key, old] of this.managed) {
       if (!want.has(key)) want.set(key, { ...old, on: false });
     }
     let writes = 0;
-    const next = new Map<string, Desired>();
     for (const [key, w] of want) {
       const src = d.source(w.mic);
       const mix = d.mix(w.ear);
       if (!src || !mix) continue;
+      const owned = this.managed.has(key) && !w.on && !this.isAssigned(w);
       const cur = d.getSend(src, mix);
       const need = w.on
         ? cur.on !== true || cur.db === undefined || Math.abs(cur.db - w.db) > 0.5
@@ -165,15 +190,16 @@ export class Engine implements DriverHost {
         d.setSend(src, mix, w.on, w.db);
         writes++;
       }
-      if (this.isManaged(w)) next.set(key, w);
+      if (!owned) next.set(key, w);
     }
     this.managed = next;
-    if (writes) this.log('info', `${writes} envoi${writes > 1 ? 's' : ''} mis à jour`);
+    if (writes) this.log('info', `${plural(writes, 'envoi')} mis à jour`);
   }
 
-  private isManaged(w: Desired) {
-    return Object.values(this.data.persons).some((p) => p.mic === w.mic) &&
-      Object.values(this.data.persons).some((p) => p.ear === w.ear);
+  /** The pair still belongs to someone's mic and someone's ear (else: switched off once, then forgotten). */
+  private isAssigned(w: Desired) {
+    const persons = Object.values(this.data.persons);
+    return persons.some((p) => p.mic === w.mic) && persons.some((p) => p.ear === w.ear);
   }
 
   // ───────────── intents ─────────────
@@ -209,12 +235,11 @@ export class Engine implements DriverHost {
     return r;
   }
 
-  private place(personId: string, roomId: string | null, index: number) {
+  /** Into a group, or out of every group with null. Groups are shown sorted by name: no position. */
+  private place(personId: string, roomId: string | null) {
     if (roomId !== null) this.room(roomId); // an unknown group changes nothing
     this.detach(personId); // detach rebuilds the lists: take the target after it
-    const list = roomId === null ? this.data.lobby : this.room(roomId).members;
-    const at = Math.max(0, Math.min(index, list.length));
-    list.splice(at, 0, personId);
+    (roomId === null ? this.data.lobby : this.room(roomId).members).push(personId);
   }
 
   /** Who else uses this strip as their mic (or ear). */
@@ -235,26 +260,61 @@ export class Engine implements DriverHost {
     return st ? st.name || st.label : '';
   }
 
-  createPerson(init: Partial<Person>, roomId: string | null, index = Infinity): Person {
+  private createPerson(init: { name?: string; mic?: string | null; ear?: string | null }, roomId: string | null): Person {
+    if (roomId !== null) this.room(roomId); // checked first: a failure leaves nothing half done
     const s = this.data.settings;
-    const n = Object.keys(this.data.persons).length;
     const p: Person = {
       id: uid(),
       name: cleanName(init.name, this.stripName(init.mic) || this.stripName(init.ear) || 'Nouvelle personne'),
-      color: init.color ?? n % PALETTE.length,
-      mic: init.mic ?? null,
-      ear: init.ear ?? null,
+      color: Object.keys(this.data.persons).length % PALETTE.length,
+      mic: this.checkStrip('mic', init.mic),
+      ear: this.checkStrip('ear', init.ear),
       micMuted: false,
-      hearSelf: init.hearSelf ?? s.hearSelfDefault,
+      hearSelf: s.hearSelfDefault,
       broadcast: false,
-      micDb: init.micDb ?? s.defaultMicDb,
-      selfDb: init.selfDb ?? s.defaultMicDb,
+      micDb: s.defaultMicDb,
+      selfDb: s.defaultMicDb,
     };
     this.data.persons[p.id] = p;
     this.claimStrip('mic', p.mic, p.id);
     this.claimStrip('ear', p.ear, p.id);
-    this.place(p.id, roomId, index);
+    this.place(p.id, roomId);
     return p;
+  }
+
+  /** A mic must be a source of the console, an ear one of its mixes; null clears it. */
+  private checkStrip(field: 'mic' | 'ear', id: unknown): string | null {
+    if (id === null || id === undefined || id === '') return null;
+    const ok = typeof id === 'string' && (field === 'mic' ? this.driver.source(id) : this.driver.mix(id));
+    if (!ok) throw new Error(field === 'mic' ? 'Micro introuvable sur la console' : 'Écoute introuvable sur la console');
+    return id as string;
+  }
+
+  /** A person patch as the app can trust it: allowed fields only, each of the right type and range. */
+  private cleanPatch(p: Person, patch: Record<string, unknown>, regie: boolean): Partial<Person> {
+    const allowed: readonly string[] = regie ? REGIE_FIELDS : SELF_FIELDS;
+    const out: Partial<Person> = {};
+    for (const [k, v] of Object.entries(patch)) {
+      if (!allowed.includes(k)) throw new PermissionError('Réservé à la régie');
+      switch (k) {
+        case 'micMuted': case 'hearSelf': case 'broadcast':
+          if (typeof v === 'boolean') out[k] = v;
+          break;
+        case 'micDb': case 'selfDb':
+          if (typeof v === 'number') out[k] = clampDb(v);
+          break;
+        case 'color':
+          if (Number.isInteger(v)) out.color = Math.abs(v as number) % PALETTE.length;
+          break;
+        case 'name':
+          if (typeof v === 'string') out.name = cleanName(v, p.name);
+          break;
+        case 'mic': case 'ear':
+          out[k] = this.checkStrip(k, v);
+          break;
+      }
+    }
+    return out;
   }
 
   /**
@@ -290,29 +350,25 @@ export class Engine implements DriverHost {
           this.ensureFree('mic', msg.mic, null);
           this.ensureFree('ear', msg.ear, null);
         }
-        const p = this.createPerson({ name: msg.name, mic: msg.mic, ear: msg.ear }, a.role === 'regie' ? msg.roomId ?? null : null, msg.index);
+        const p = this.createPerson({ name: msg.name, mic: msg.mic, ear: msg.ear }, a.role === 'regie' ? msg.roomId ?? null : null);
         this.changedState();
         return { createdId: p.id };
       }
       case 'person.update': {
         const p = this.person(msg.id);
-        // The level of one's mic in the others' ears is the régie's call.
-        const selfFields = ['micMuted', 'hearSelf', 'selfDb', 'name', 'mic', 'ear', 'color'];
+        // The level of one's mic in the others' ears, and talking to all, are the régie's call.
+        this.requireSelf(a, p.id);
+        const patch = this.cleanPatch(p, msg.patch as Record<string, unknown>, a.role === 'regie');
         if (a.role !== 'regie') {
-          this.requireSelf(a, p.id);
-          if (Object.keys(msg.patch).some((k) => !selfFields.includes(k))) throw new PermissionError('Réservé à la régie');
-          if ('mic' in msg.patch) this.ensureFree('mic', msg.patch.mic, p.id);
-          if ('ear' in msg.patch) this.ensureFree('ear', msg.patch.ear, p.id);
+          if ('mic' in patch) this.ensureFree('mic', patch.mic, p.id);
+          if ('ear' in patch) this.ensureFree('ear', patch.ear, p.id);
         }
-        const patch = { ...msg.patch };
-        if (patch.name !== undefined) patch.name = cleanName(patch.name, p.name);
-        if (patch.micDb !== undefined) patch.micDb = clampDb(patch.micDb);
-        if (patch.selfDb !== undefined) patch.selfDb = clampDb(patch.selfDb);
         Object.assign(p, patch);
-        // Opening the mic while the ear is cut gives the ear back too.
+        // Opening the mic while the ear is cut gives the ear back too, and the mic stays open.
         if (patch.micMuted === false) {
           const ear = p.ear ? this.driver.mix(p.ear) : undefined;
           if (ear?.muted) this.setDeaf(p, ear, false);
+          p.micMuted = false;
           delete p.micBeforeDeaf;
         }
         if ('mic' in patch) this.claimStrip('mic', p.mic, p.id);
@@ -330,7 +386,7 @@ export class Engine implements DriverHost {
       case 'person.move': {
         this.requireSelf(a, msg.id);
         this.person(msg.id);
-        this.place(msg.id, msg.roomId, msg.index);
+        this.place(msg.id, msg.roomId);
         return this.changedState();
       }
       case 'room.create': {
@@ -338,13 +394,13 @@ export class Engine implements DriverHost {
         const n = this.data.rooms.length;
         const room: Room = { id: uid(), name: cleanName(msg.name, `Groupe ${n + 1}`), color: (n + 3) % PALETTE.length, members: [] };
         this.data.rooms.push(room);
-        if (msg.join && a.personId && this.data.persons[a.personId]) this.place(a.personId, room.id, Infinity);
+        if (msg.join && a.personId && this.data.persons[a.personId]) this.place(a.personId, room.id);
         return this.changedState();
       }
       case 'room.update': {
         const r = this.room(msg.id);
         if (msg.patch.name !== undefined) r.name = cleanName(msg.patch.name, r.name);
-        if (msg.patch.color !== undefined) r.color = msg.patch.color;
+        if (Number.isInteger(msg.patch.color)) r.color = Math.abs(msg.patch.color!) % PALETTE.length;
         return this.changedState();
       }
       case 'room.delete': {
@@ -369,7 +425,7 @@ export class Engine implements DriverHost {
         const p = this.person(msg.listener);
         this.person(msg.speaker);
         const listen = { ...(p.listen ?? {}) };
-        if (msg.db === null || Math.abs(msg.db) < 0.05) delete listen[msg.speaker];
+        if (typeof msg.db !== 'number' || Math.abs(msg.db) < 0.05) delete listen[msg.speaker];
         else listen[msg.speaker] = clampDb(msg.db);
         p.listen = listen;
         return this.changedState();
@@ -381,34 +437,34 @@ export class Engine implements DriverHost {
         const mix = this.driver.mix(msg.id);
         if (!mix) throw new Error('Sortie introuvable');
         if (msg.t === 'mix.fader') {
-          this.driver.setMixFader(mix, clampDb(msg.db));
+          if (typeof msg.db === 'number') this.driver.setMixFader(mix, clampDb(msg.db));
           return;
         }
         // A person's ear: the deafen rules (mic follows). Any other mix: a plain mute.
         if (owner) {
-          this.setDeaf(owner, mix, msg.muted);
+          this.setDeaf(owner, mix, !!msg.muted);
           return this.changedState();
         }
-        this.driver.setMixMute(mix, msg.muted);
+        this.driver.setMixMute(mix, !!msg.muted);
         return;
       }
       case 'settings.update': {
         this.requireRegie(a);
         const before = this.data.settings;
-        const { pin, ...rest } = msg.patch;
-        const next: StoredSettings = { ...before, ...rest };
-        if (pin !== undefined) next.pin = pin.trim();
+        const next: StoredSettings = { ...before, ...cleanSettings(msg.patch) };
+        next.pin = next.pin.trim();
         this.data.settings = next;
-        const restart = (['consoleKind', 'simModel', 'ip', 'wingSubscribe', 'nic'] as const).some((k) => before[k] !== next[k]);
+        const otherConsole = (['consoleKind', 'simModel', 'ip'] as const).some((k) => before[k] !== next[k]);
+        const restart = otherConsole || (['wingSubscribe', 'nic'] as const).some((k) => before[k] !== next[k]);
         this.store.save();
         this.events.state();
-        if (restart) this.startDriver();
+        if (restart) this.startDriver(otherConsole);
         else if (before.enforce !== next.enforce || before.defaultMicDb !== next.defaultMicDb) this.queueReconcile();
         return;
       }
       case 'console.reconnect': {
         this.requireRegie(a);
-        this.startDriver();
+        this.startDriver(false);
         return;
       }
       case 'console.scan': {
@@ -434,13 +490,13 @@ export class Engine implements DriverHost {
             n++;
           }
         }
-        this.events.toast('info', `${n} envoi${n > 1 ? 's' : ''} passé${n > 1 ? 's' : ''} en pré-fader`, a);
+        this.events.toast('info', `${plural(n, 'envoi')} ${n > 1 ? 'passés' : 'passé'} en pré-fader`, a);
         return;
       }
       case 'auto.persons': {
         this.requireRegie(a);
         const n = this.autoPersons();
-        this.events.toast('info', n ? `${n} personne${n > 1 ? 's' : ''} créée${n > 1 ? 's' : ''}` : 'Aucune nouvelle voie nommée à associer', a);
+        this.events.toast('info', n ? `${plural(n, 'personne')} ${n > 1 ? 'créées' : 'créée'}` : 'Aucune nouvelle voie nommée à associer', a);
         if (n) this.changedState();
         return;
       }
@@ -468,11 +524,6 @@ export class Engine implements DriverHost {
         this.data.presets = this.data.presets.filter((x) => x.id !== msg.id);
         return this.changedState();
       }
-      case 'server.quit': {
-        this.requireRegie(a);
-        this.events.quit();
-        return;
-      }
       default:
         return;
     }
@@ -482,7 +533,7 @@ export class Engine implements DriverHost {
    * Quick setup: one person per named source that nobody uses yet, with the free mix whose
    * name contains theirs ("Réal" ↔ "Ear Réal"), all placed in the lobby.
    */
-  autoPersons(): number {
+  private autoPersons(): number {
     const persons = Object.values(this.data.persons);
     const usedMic = new Set(persons.map((p) => p.mic));
     const usedEar = new Set(persons.map((p) => p.ear));
@@ -501,7 +552,11 @@ export class Engine implements DriverHost {
   }
 
   shutdown() {
-    this.driver.stop();
-    this.store.flush();
+    for (const t of [this.enforceTimer, this.logTimer]) if (t) clearTimeout(t);
+    try {
+      this.driver.stop();
+    } finally {
+      this.store.flush();
+    }
   }
 }

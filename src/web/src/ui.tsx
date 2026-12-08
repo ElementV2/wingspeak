@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { MIN_DB, type ConsoleInfo } from '../../shared/types.ts';
+import { MIN_DB, NAME_MAX, type ConsoleInfo } from '../../shared/types.ts';
+import { useSnap } from './api.ts';
 
 // ───────────── icons (SF Symbols–like strokes) ─────────────
 
@@ -9,7 +10,6 @@ const paths = {
   micOff: 'M2 2l20 20 M18.89 13.23A7.12 7.12 0 0 0 19 12v-2 M5 10v2a7 7 0 0 0 12 5 M15 9.34V5a3 3 0 0 0-5.68-1.33 M9 9v3a3 3 0 0 0 5.12 2.12 M12 19v3',
   ear: 'M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3',
   earOff: 'M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 15.36-6.36 M21 12v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3 M2 2l20 20',
-  speaker: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z',
   speakerX: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9.5l5 5 M20.5 9.5l-5 5',
   speakerWave: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9a4.2 4.2 0 0 1 0 6 M18 6.5a7.8 7.8 0 0 1 0 11',
   gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
@@ -30,18 +30,18 @@ const paths = {
   person: 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z M4.5 20a7.5 7.5 0 0 1 15 0',
   lock: 'M7 11V8a5 5 0 0 1 10 0v3 M5.5 11h13v9h-13z',
   download: 'M12 4v11 M7.5 10.5 12 15l4.5-4.5 M5 19h14',
-  grip: 'M9 7h.01 M15 7h.01 M9 12h.01 M15 12h.01 M9 17h.01 M15 17h.01',
   house: 'M4 11.5 12 5l8 6.5 M6.5 10v9h11v-9 M10 19v-5h4v5',
   sliders: 'M7 4v16 M17 4v16 M12 4v16 M5 15h4 M10 8h4 M15 13h4',
   bookmark: 'M7 4h10v16l-5-4-5 4z',
   list: 'M9 7h11 M9 12h11 M9 17h11 M4.5 7h.01 M4.5 12h.01 M4.5 17h.01',
+  plug: 'M12 22v-5 M9 8V2 M15 8V2 M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z',
   globe: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Z M3 12h18 M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9 M12 3c-2.5 2.6-3.7 5.6-3.7 9s1.2 6.4 3.7 9',
 } as const;
 
 export type IconName = keyof typeof paths;
 
 export function Icon({ name, size = 16, stroke = 1.8, style }: { name: IconName; size?: number; stroke?: number; style?: CSSProperties }) {
-  const dots = name === 'more' || name === 'grip';
+  const dots = name === 'more';
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={dots ? 3.2 : stroke}
       strokeLinecap="round" strokeLinejoin="round" style={style} aria-hidden>
@@ -99,14 +99,15 @@ export function Toggle({ on, onChange, disabled, label }: { on: boolean; onChang
   );
 }
 
-/**
- * The FluxOMT slider. The value lives here while dragging and goes out at most every 40 ms,
- * then once more on release, so a fader drag stays smooth without flooding the console.
- */
 /** Knob diameter, in step with .slider .knob in styles.css. */
 const KNOB = 20;
 
-export function Slider({ value, min, max, onChange, disabled, label, curve = 'linear', format }: {
+/**
+ * The FluxOMT slider. The value lives here while dragging and goes out at most every 40 ms,
+ * then once more on release, so a fader drag stays smooth without flooding the console.
+ * Keyboard: ← → ↑ ↓ (Shift: 6 dB), Home, End; double click: 0 dB.
+ */
+function Slider({ value, min, max, onChange, disabled, label, curve = 'linear', format }: {
   value: number;
   min: number;
   max: number;
@@ -120,7 +121,8 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
   const [local, setLocal] = useState<number | null>(null);
   const dragging = useRef(false);
   const last = useRef(0);
-  const shown = local ?? value;
+  // What is shown, always within the scale (a cut level arrives as −144 and sits at the bottom).
+  const shown = Math.max(min, Math.min(max, local ?? value));
   // After release the released value stays shown until the server confirms it (or 1 s passes).
   useEffect(() => {
     if (!dragging.current) setLocal(null);
@@ -134,8 +136,7 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
   const toPos = (v: number) => {
     if (curve === 'linear') return (v - min) / (max - min);
     if (v <= min) return 0;
-    const t = (v - min) / (max - min);
-    return Math.pow(t, 2.2);
+    return Math.pow((v - min) / (max - min), 2.2);
   };
   const fromPos = (p: number) => {
     p = Math.max(0, Math.min(1, p));
@@ -158,9 +159,8 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
       onChange(v, final);
     }
   };
-  /** The value under the pointer: shown at once, sent live (throttled), and for good on release. */
-  const follow = (clientX: number, final: boolean) => {
-    const v = at(clientX);
+  /** A new value: shown at once, sent live (throttled), and for good when final. */
+  const set = (v: number, final: boolean) => {
     setLocal(v);
     emit(v, final);
   };
@@ -173,6 +173,7 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
       title={disabled ? undefined : 'Double-clic : 0 dB'}
       tabIndex={disabled ? -1 : 0}
       aria-label={label}
+      aria-disabled={disabled || undefined}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={Math.round(shown * 10) / 10}
@@ -182,26 +183,30 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
         e.stopPropagation();
         (e.target as Element).setPointerCapture?.(e.pointerId);
         dragging.current = true;
-        follow(e.clientX, false);
+        set(at(e.clientX), false);
       }}
-      onPointerMove={(e) => dragging.current && follow(e.clientX, false)}
+      onPointerMove={(e) => dragging.current && set(at(e.clientX), false)}
       onPointerUp={(e) => {
         if (!dragging.current) return;
         dragging.current = false;
-        follow(e.clientX, true);
+        set(at(e.clientX), true);
       }}
       onPointerCancel={() => {
         dragging.current = false;
         setLocal(null);
       }}
-      onDoubleClick={() => !disabled && onChange(0, true)}
+      onDoubleClick={() => !disabled && set(0, true)}
       onKeyDown={(e) => {
         if (disabled) return;
         const step = e.shiftKey ? 6 : 1;
-        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') onChange(Math.min(max, shown + step), true);
-        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') onChange(Math.max(min, shown - step), true);
+        let next: number;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = shown + step;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = shown - step;
+        else if (e.key === 'Home') next = min;
+        else if (e.key === 'End') next = max;
         else return;
         e.preventDefault();
+        set(Math.max(min, Math.min(max, next)), true);
       }}
     >
       <div className="track" />
@@ -211,39 +216,151 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
   );
 }
 
+/**
+ * Every volume in WingSpeak uses this one scale: a console fader curve from −∞ to +10 dB, so 0 dB
+ * sits at the same place on every slider. All the way down is −∞ (sent as MIN_DB, −144 dB).
+ */
+export function DbSlider({ value, onChange, disabled, label }: {
+  value: number | null | undefined;
+  onChange: (db: number, final: boolean) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <Slider label={label} value={value ?? -90} min={-90} max={10} curve="fader" format={fmtDb} disabled={disabled}
+      onChange={(db, final) => onChange(db <= -89.5 ? MIN_DB : db, final)} />
+  );
+}
+
+const MUTE_ICONS: Record<'speaker' | 'mic' | 'ear', [IconName, IconName]> = {
+  speaker: ['speakerWave', 'speakerX'],
+  mic: ['mic', 'micOff'],
+  ear: ['ear', 'earOff'],
+};
+
+/**
+ * The FluxOMT cut button: neutral when live, red when cut. Small in rows (an ear's speaker), big in
+ * the participant's bar (their mic and their headphones).
+ */
 export function Mute({ on, onClick, label, big, icon = 'speaker', disabled }: {
   on: boolean;
   onClick: () => void;
   label: string;
   big?: boolean;
-  icon?: 'speaker' | 'mic';
+  icon?: 'speaker' | 'mic' | 'ear';
   disabled?: boolean;
 }) {
-  const name: IconName = icon === 'mic' ? (on ? 'micOff' : 'mic') : on ? 'speakerX' : 'speakerWave';
   return (
-    <button type="button" className={`mute${on ? ' on' : ''}${big ? ' big' : ''}`} aria-pressed={on} aria-label={label}
+    <button type="button" className={`${big ? 'big-toggle' : 'mute'}${on ? ' on' : ''}`} aria-pressed={on} aria-label={label}
       title={label} onClick={onClick} disabled={disabled} onPointerDown={(e) => e.stopPropagation()}>
-      <Icon name={name} size={big ? 20 : 15} stroke={2} />
+      <Icon name={MUTE_ICONS[icon][on ? 1 : 0]} size={big ? 20 : 15} stroke={2} />
     </button>
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label, small }: {
+/**
+ * Segmented buttons: one choice among a few (radios), or the tabs of a sheet. One stop for Tab,
+ * the arrows move the choice, as in macOS.
+ */
+export function Segmented<T extends string>({ value, options, onChange, label, small, tabs }: {
   value: T;
   options: [T, string][];
   onChange: (v: T) => void;
   label: string;
   small?: boolean;
+  tabs?: boolean;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  const pick = (k: number) => {
+    const n = (k + options.length) % options.length;
+    onChange(options[n]![0]);
+    group.current?.querySelectorAll<HTMLButtonElement>('button')[n]?.focus();
+  };
+  const at = options.findIndex(([v]) => v === value);
   return (
-    <div className={`segmented${small ? ' small' : ''}`} role="radiogroup" aria-label={label}>
+    <div ref={group} className={`segmented${small ? ' small' : ''}`} role={tabs ? 'tablist' : 'radiogroup'} aria-label={label}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') pick(at + 1);
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') pick(at - 1);
+        else return;
+        e.preventDefault();
+      }}>
       {options.map(([v, text]) => (
-        <button key={v} type="button" role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>
+        <button key={v} type="button" role={tabs ? 'tab' : 'radio'} tabIndex={v === value ? 0 : -1}
+          {...(tabs ? { 'aria-selected': v === value } : { 'aria-checked': v === value })}
+          className={v === value ? 'on' : ''} onClick={() => onChange(v)}>
           {text}
         </button>
       ))}
     </div>
   );
+}
+
+// ───────────── layers: sheets, menus, lists, popovers ─────────────
+
+/** A ref that always holds the latest value: listeners registered once still call the current callback. */
+function useLatest<T>(value: T) {
+  const ref = useRef(value);
+  ref.current = value;
+  return ref;
+}
+
+/** Open layers, the last one on top: Escape closes only that one. */
+const layers: object[] = [];
+
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
+
+/** Focus goes back where it was when the layer opened (the button that opened it). */
+function useFocusReturn() {
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    return () => {
+      if (before?.isConnected) before.focus();
+    };
+  }, []);
+}
+
+/** The click that closes a menu does nothing else (as on macOS): on its button, it does not open it again. */
+function swallowClickOn(target: EventTarget | null) {
+  const stop = (e: Event) => {
+    if (e.target !== target) return done();
+    e.stopPropagation();
+    e.preventDefault();
+    done();
+  };
+  const done = () => {
+    window.removeEventListener('click', stop, true);
+    clearTimeout(timer);
+  };
+  window.addEventListener('click', stop, true);
+  const timer = setTimeout(done, 600);
+}
+
+/** Escape closes (the top layer only); with a panel, so does a press anywhere outside it. */
+function useDismiss(onClose: () => void, panel?: RefObject<HTMLElement | null>) {
+  // The latest onClose, without re-registering: a layer keeps its place in the stack while it is open.
+  const close = useLatest(onClose);
+  useEffect(() => {
+    const me = {};
+    layers.push(me);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || layers[layers.length - 1] !== me) return;
+      e.stopPropagation();
+      close.current();
+    };
+    const down = (e: PointerEvent) => {
+      if (!panel || panel.current?.contains(e.target as Node)) return;
+      close.current();
+      if (e.button === 0) swallowClickOn(e.target);
+    };
+    window.addEventListener('keydown', key);
+    window.addEventListener('pointerdown', down, true);
+    return () => {
+      layers.splice(layers.indexOf(me), 1);
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('pointerdown', down, true);
+    };
+  }, [panel]);
 }
 
 export function Sheet({ title, children, footer, onClose, narrow, medium, head, fixed }: {
@@ -257,17 +374,100 @@ export function Sheet({ title, children, footer, onClose, narrow, medium, head, 
   /** Same size whatever the content (tabbed sheets: the tabs never move). */
   fixed?: boolean;
 }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   useDismiss(onClose);
+  useFocusReturn();
+  // Focus starts inside (on a field that asked for it, else on the sheet itself).
+  useEffect(() => {
+    if (!sheet.current?.contains(document.activeElement)) sheet.current?.focus();
+  }, []);
   return createPortal(
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet${narrow ? ' narrow' : ''}${medium ? ' medium' : ''}${fixed ? ' fixed' : ''}`} role="dialog" aria-modal aria-label={title}>
+      <div ref={sheet} className={`sheet${narrow ? ' narrow' : ''}${medium ? ' medium' : ''}${fixed ? ' fixed' : ''}`}
+        role="dialog" aria-modal aria-labelledby={titleId} tabIndex={-1}
+        onKeyDown={(e) => {
+          // Tab stays inside the sheet (it is modal).
+          if (e.key !== 'Tab' || !sheet.current) return;
+          const all = [...sheet.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+          if (!all.length) return;
+          const first = all[0]!;
+          const last = all[all.length - 1]!;
+          if (e.shiftKey && (document.activeElement === first || document.activeElement === sheet.current)) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }}>
         <div className="sheet-head">
-          <div>{title}</div>
+          <div id={titleId}>{title}</div>
           {head}
         </div>
         <div className="sheet-body">{children}</div>
         {footer && <div className="sheet-foot">{footer}</div>}
       </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Under an element (aligned on its left or right edge), above it when there is no room below. */
+function placeUnder(anchor: DOMRect, size: DOMRect, align: 'left' | 'right') {
+  const x = align === 'left' ? anchor.left : anchor.right - size.width;
+  const left = Math.max(8, Math.min(x, window.innerWidth - size.width - 8));
+  const below = anchor.bottom + 4;
+  return { left, top: below + size.height > window.innerHeight - 8 ? Math.max(8, anchor.top - size.height - 4) : below };
+}
+
+/**
+ * A panel over the page (menus, lists, popovers): placed from its measured size before it is painted,
+ * so it always fits in the window; closed by Escape, a click outside, a resize or a scroll of the page.
+ */
+function Floating({ at, place, onClose, className, role, label, focus, children }: {
+  /** What it is attached to: it is placed again when this changes. */
+  at: unknown;
+  /** Where the keyboard starts once the panel is placed (it cannot take focus while hidden). */
+  focus: string;
+  place: (size: DOMRect) => { left: number; top: number };
+  onClose: () => void;
+  className: string;
+  role: string;
+  label?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPos(place(r));
+    // Placed again only when what it is attached to moves, not on every render.
+  }, [at]);
+  const placed = pos !== null;
+  useEffect(() => {
+    if (placed) ref.current?.querySelector<HTMLElement>(focus)?.focus();
+  }, [placed]);
+  useDismiss(onClose, ref);
+  useFocusReturn();
+  // What it is attached to moved away: the panel goes rather than float detached.
+  const close = useLatest(onClose);
+  useEffect(() => {
+    const gone = () => close.current();
+    const scrolled = (e: Event) => !ref.current?.contains(e.target as Node) && close.current();
+    window.addEventListener('resize', gone);
+    window.addEventListener('scroll', scrolled, true);
+    return () => {
+      window.removeEventListener('resize', gone);
+      window.removeEventListener('scroll', scrolled, true);
+    };
+  }, []);
+  return createPortal(
+    // React events bubble through portals: a press or a right click in the panel must not reach
+    // the row it was opened from (and start dragging it, or open another menu).
+    <div className={className} ref={ref} role={role} aria-label={label} style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}
+      onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+      {children}
     </div>,
     document.body,
   );
@@ -279,7 +479,7 @@ export interface MenuItem {
   danger?: boolean;
   onClick?: () => void;
   separator?: boolean;
-  swatches?: { colors: string[]; onPick: (i: number) => void };
+  swatches?: { colors: string[]; names?: string[]; current?: number; onPick: (i: number) => void };
 }
 
 /** No separator at either end, nor two in a row (items that depend on the context may be missing). */
@@ -293,31 +493,44 @@ function tidy(items: MenuItem[]): MenuItem[] {
   return out;
 }
 
+/** Arrow keys walk the items of a menu (first and last wrap), Home and End jump. */
+function menuKeys(e: ReactKeyboardEvent<HTMLElement>) {
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+  const k = items.indexOf(document.activeElement as HTMLElement);
+  let next: number;
+  if (e.key === 'ArrowDown') next = k + 1;
+  else if (e.key === 'ArrowUp') next = k - 1;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = items.length - 1;
+  else return;
+  e.preventDefault();
+  items[(next + items.length) % items.length]?.focus();
+}
+
 /** A small macOS-style menu under an element (above it when there is no room below). */
-export function Menu({ anchor, items, onClose }: { anchor: DOMRect; items: MenuItem[]; onClose: () => void }) {
+export function Menu({ anchor, items, onClose, label = 'Menu' }: { anchor: DOMRect; items: MenuItem[]; onClose: () => void; label?: string }) {
   return (
-    <Floating className="menu" role="menu" onClose={onClose} at={anchor}
-      place={(r) => {
-        const left = Math.max(8, Math.min(anchor.right - r.width, window.innerWidth - r.width - 8));
-        const below = anchor.bottom + 4;
-        return { left, top: below + r.height > window.innerHeight - 8 ? Math.max(8, anchor.top - r.height - 4) : below };
-      }}>
-      {tidy(items).map((it, k) =>
-        it.separator ? <hr key={k} /> : it.swatches ? (
-          <div className="swatches" key={k}>
-            {it.swatches.colors.map((c, i) => (
-              <button key={c} type="button" aria-label={`Couleur ${i + 1}`} style={{ background: c }}
-                onClick={() => { it.swatches!.onPick(i); onClose(); }} />
-            ))}
-          </div>
-        ) : (
-          <button key={k} type="button" role="menuitem" className={it.danger ? 'danger' : ''}
-            onClick={() => { it.onClick?.(); onClose(); }}>
-            <span className="menu-ico">{it.icon && <Icon name={it.icon} size={14} />}</span>
-            {it.label}
-          </button>
-        ),
-      )}
+    <Floating className="menu" role="presentation" onClose={onClose} at={anchor} place={(r) => placeUnder(anchor, r, 'right')}
+      focus='[role^="menuitem"]'>
+      <div role="menu" aria-label={label} onKeyDown={menuKeys}>
+        {tidy(items).map((it, k) =>
+          it.separator ? <hr key={k} role="separator" /> : it.swatches ? (
+            <div className="swatches" key={k} role="group" aria-label="Couleur">
+              {it.swatches.colors.map((c, i) => (
+                <button key={c} type="button" role="menuitemradio" aria-checked={it.swatches!.current === i}
+                  aria-label={it.swatches!.names?.[i] ?? `Couleur ${i + 1}`} style={{ '--swatch': c } as CSSProperties}
+                  onClick={() => { it.swatches!.onPick(i); onClose(); }} />
+              ))}
+            </div>
+          ) : (
+            <button key={k} type="button" role="menuitem" className={it.danger ? 'danger' : ''}
+              onClick={() => { it.onClick?.(); onClose(); }}>
+              <span className="menu-ico">{it.icon && <Icon name={it.icon} size={14} />}</span>
+              {it.label}
+            </button>
+          ),
+        )}
+      </div>
     </Floating>
   );
 }
@@ -346,10 +559,6 @@ export function Select({ value, options, onChange, label, className = '', autoFo
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<DOMRect | null>(null);
   const current = options.find((o) => o.value === value);
-  const close = () => {
-    setOpen(null);
-    button.current?.focus();
-  };
   return (
     <>
       <button type="button" ref={button} className={`select ${className}`} aria-label={label} aria-haspopup="listbox"
@@ -364,8 +573,8 @@ export function Select({ value, options, onChange, label, className = '', autoFo
         <span className="select-text">{current ? optionText(current) : ''}</span>
         <Icon name="updown" size={12} stroke={2} />
       </button>
-      {open && <SelectList anchor={open} options={options} value={value} label={label} onClose={close}
-        onPick={(v) => { close(); if (v !== value) onChange(v); }} />}
+      {open && <SelectList anchor={open} options={options} value={value} label={label} onClose={() => setOpen(null)}
+        onPick={(v) => { setOpen(null); if (v !== value) onChange(v); }} />}
     </>
   );
 }
@@ -383,36 +592,37 @@ function SelectList({ anchor, options, value, label, onPick, onClose }: {
   onClose: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState(() => Math.max(0, options.findIndex((o) => o.value === value)));
+  const ids = useId();
+  /** The next choosable option from `from` in direction `step`, or `from` if there is none. */
   const move = (from: number, step: number) => {
     for (let k = from + step; k >= 0 && k < options.length; k += step) if (!options[k]!.disabled) return k;
     return from;
   };
+  const [active, setActive] = useState(() => {
+    const k = options.findIndex((o) => o.value === value && !o.disabled);
+    return k >= 0 ? k : move(-1, 1);
+  });
+  const current = options[active] && !options[active]!.disabled ? options[active] : undefined;
   useLayoutEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-k="${active}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [active]);
-  useEffect(() => list.current?.focus(), []);
   return (
-    <Floating className="menu listbox" role="presentation" onClose={onClose} at={anchor}
-      place={(r) => {
-        const left = Math.max(8, Math.min(anchor.left, window.innerWidth - r.width - 8));
-        const below = anchor.bottom + 4;
-        return { left, top: below + r.height > window.innerHeight - 8 ? Math.max(8, anchor.top - r.height - 4) : below };
-      }}>
+    <Floating className="menu listbox" role="presentation" onClose={onClose} at={anchor} place={(r) => placeUnder(anchor, r, 'left')}
+      focus='[role="listbox"]'>
       <div ref={list} role="listbox" aria-label={label} tabIndex={-1} className="listbox-items" style={{ minWidth: anchor.width }}
-        aria-activedescendant={`opt-${active}`}
+        aria-activedescendant={current ? `${ids}-${active}` : undefined}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') setActive(move(active, 1));
           else if (e.key === 'ArrowUp') setActive(move(active, -1));
           else if (e.key === 'Home') setActive(move(-1, 1));
           else if (e.key === 'End') setActive(move(options.length, -1));
-          else if (e.key === 'Enter' || e.key === ' ') { if (!options[active]?.disabled) onPick(options[active]!.value); }
+          else if (e.key === 'Enter' || e.key === ' ') { if (current) onPick(current.value); }
           else if (e.key === 'Tab') onClose();
           else return;
           e.preventDefault();
         }}>
         {options.map((o, k) => (
-          <button key={o.value} id={`opt-${k}`} data-k={k} type="button" role="option" tabIndex={-1}
+          <button key={o.value} id={`${ids}-${k}`} data-k={k} type="button" role="option" tabIndex={-1}
             aria-selected={o.value === value} disabled={o.disabled}
             className={k === active ? 'active' : ''} onPointerEnter={() => !o.disabled && setActive(k)}
             onClick={() => onPick(o.value)}>
@@ -426,80 +636,74 @@ function SelectList({ anchor, options, value, label, onPick, onClose }: {
   );
 }
 
-/** Open layers (sheets, menus, lists, popovers), the last one on top: Escape closes only that one. */
-const layers: object[] = [];
-
-function swallowNextClick() {
-  const stop = (e: Event) => {
-    e.stopPropagation();
-    e.preventDefault();
-    done();
-  };
-  const done = () => {
-    window.removeEventListener('click', stop, true);
-    clearTimeout(timer);
-  };
-  window.addEventListener('click', stop, true);
-  const timer = setTimeout(done, 600);
+/** A floating panel at a point (right click), kept inside the window, closed by Escape or a click outside. */
+export function Popover({ x, y, onClose, children, label }: { x: number; y: number; onClose: () => void; children: ReactNode; label: string }) {
+  // Focus starts on its first control, so the keyboard can use it at once.
+  return (
+    <Floating className="menu popover" role="dialog" label={label} onClose={onClose} at={`${x},${y}`} focus={FOCUSABLE}
+      place={(r) => ({
+        left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+        top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
+      })}>
+      {children}
+    </Floating>
+  );
 }
 
-/** Escape closes (the top layer only); with a panel, so does a press anywhere outside it. */
-function useDismiss(onClose: () => void, panel?: RefObject<HTMLElement | null>) {
-  // The latest onClose, without re-registering: a layer keeps its place in the stack while it is open.
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const me = {};
-    layers.push(me);
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || layers[layers.length - 1] !== me) return;
-      e.stopPropagation();
-      close.current();
-    };
-    const down = (e: PointerEvent) => {
-      if (!panel || panel.current?.contains(e.target as Node)) return;
-      close.current();
-      // As on macOS, the click that closes a menu does nothing else: on the button that opened
-      // it, it does not open it again.
-      if (e.button === 0) swallowNextClick();
-    };
-    window.addEventListener('keydown', key);
-    window.addEventListener('pointerdown', down, true);
-    return () => {
-      layers.splice(layers.indexOf(me), 1);
-      window.removeEventListener('keydown', key);
-      window.removeEventListener('pointerdown', down, true);
-    };
-  }, [panel]);
-}
+// ───────────── text, notices, toasts ─────────────
 
 /**
- * A panel over the page (menus, popovers): placed from its measured size before it is painted,
- * so it always fits in the window; closed by Escape or a click outside.
+ * Text that turns into a field on double click (a person's name). The field may also be opened from
+ * outside (a « Renommer » menu item) through `editing`.
  */
-function Floating({ at, place, onClose, className, role, label, children }: {
-  /** What it is attached to: it is placed again when this changes. */
-  at: unknown;
-  place: (size: DOMRect) => { left: number; top: number };
-  onClose: () => void;
-  className: string;
-  role: string;
-  label?: string;
-  children: ReactNode;
+export function EditableText({ value, onCommit, disabled, className, editing: asked, onEditingChange }: {
+  value: string;
+  onCommit: (v: string) => void;
+  disabled?: boolean;
+  className?: string;
+  editing?: boolean;
+  onEditingChange?: (editing: boolean) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect();
-    if (r) setPos(place(r));
-    // Placed again only when what it is attached to moves, not on every render.
-  }, [at]);
-  useDismiss(onClose, ref);
-  return createPortal(
-    <div className={className} ref={ref} role={role} aria-label={label} style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
-      {children}
-    </div>,
-    document.body,
+  const [own, setOwn] = useState(false);
+  const editing = asked ?? own;
+  const setEditing = (v: boolean) => {
+    setOwn(v);
+    onEditingChange?.(v);
+  };
+  const [text, setText] = useState(value);
+  useEffect(() => {
+    if (editing) setText(value);
+  }, [editing]);
+  if (editing) {
+    return (
+      <input
+        className={`field inline ${className ?? ''}`}
+        autoFocus
+        aria-label="Nom"
+        value={text}
+        maxLength={NAME_MAX}
+        onChange={(e) => setText(e.target.value)}
+        onPointerDown={(e) => e.stopPropagation()}
+        onBlur={() => {
+          setEditing(false);
+          if (text.trim() && text !== value) onCommit(text.trim());
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation(); // typing a space must not reach the row (and start a drag)
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          if (e.key === 'Escape') {
+            setText(value);
+            setEditing(false);
+          }
+        }}
+      />
+    );
+  }
+  return (
+    <span className={className} onDoubleClick={(e) => { if (!disabled) { e.stopPropagation(); setEditing(true); } }}
+      title={disabled ? undefined : 'Double-cliquez pour renommer'}>
+      {value}
+    </span>
   );
 }
 
@@ -509,6 +713,37 @@ function Floating({ at, place, onClose, className, role, label, children }: {
  */
 export function Notices({ children }: { children: ReactNode }) {
   return <div className="notices">{children}</div>;
+}
+
+/** The red notice when the WingSpeak server cannot be reached. */
+export function ServerLost({ text }: { text: string }) {
+  return <div className="banner red" role="alert"><span className="dot red pulse" /><span className="text">{text}</span></div>;
+}
+
+/** The whole page while waiting for the server: the logo, and words only if it takes a while. */
+export function Connecting({ text, size = 48 }: { text: string; size?: number }) {
+  const slow = useLasting(true, 800);
+  return (
+    <div className="connecting">
+      <img src="/icon.svg" width={size} height={size} alt="" />
+      <div style={{ visibility: slow ? 'visible' : 'hidden' }}>{text}</div>
+    </div>
+  );
+}
+
+/** The short messages at the bottom; errors are announced at once. */
+export function Toasts() {
+  const toasts = useSnap((s) => s.toasts);
+  return (
+    <div className="toasts">
+      {toasts.map((t) => (
+        <div key={t.id} className="toast" role={t.kind === 'error' ? 'alert' : 'status'}>
+          <span className={`dot ${t.kind === 'error' ? 'red' : 'green'}`} />
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** True once `flag` has stayed true for `ms`: a page load or a quick reconnection shows nothing. */
@@ -523,73 +758,4 @@ export function useLasting(flag: boolean, ms = 1500): boolean {
     return () => clearTimeout(t);
   }, [flag, ms]);
   return flag && lasting;
-}
-
-/** Text that turns into a field on double click (room and person names). */
-export function EditableText({ value, onCommit, disabled, className }: {
-  value: string;
-  onCommit: (v: string) => void;
-  disabled?: boolean;
-  className?: string;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(value);
-  if (editing) {
-    return (
-      <input
-        className={`field ${className ?? ''}`}
-        autoFocus
-        value={text}
-        maxLength={40}
-        onChange={(e) => setText(e.target.value)}
-        onPointerDown={(e) => e.stopPropagation()}
-        onBlur={() => {
-          setEditing(false);
-          if (text.trim() && text !== value) onCommit(text.trim());
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          if (e.key === 'Escape') {
-            setText(value);
-            setEditing(false);
-          }
-        }}
-      />
-    );
-  }
-  return (
-    <span className={className} onDoubleClick={(e) => { if (!disabled) { e.stopPropagation(); setText(value); setEditing(true); } }}
-      title={disabled ? undefined : 'Double-cliquez pour renommer'}>
-      {value}
-    </span>
-  );
-}
-
-/** A floating panel at a point (right click), kept inside the window, closed by Escape or a click outside. */
-export function Popover({ x, y, onClose, children, label }: { x: number; y: number; onClose: () => void; children: ReactNode; label: string }) {
-  return (
-    <Floating className="menu popover" role="dialog" label={label} onClose={onClose} at={`${x},${y}`}
-      place={(r) => ({
-        left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
-        top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
-      })}>
-      {children}
-    </Floating>
-  );
-}
-
-/**
- * Every volume in WingSpeak uses this one scale: a console fader curve from −∞ to +10 dB, so 0 dB
- * sits at the same place on every slider. All the way down is −∞ (sent as MIN_DB, −144 dB).
- */
-export function DbSlider({ value, onChange, disabled, label }: {
-  value: number | null | undefined;
-  onChange: (db: number, final: boolean) => void;
-  disabled?: boolean;
-  label: string;
-}) {
-  return (
-    <Slider label={label} value={value ?? -90} min={-90} max={10} curve="fader" format={fmtDb} disabled={disabled}
-      onChange={(db, final) => onChange(db <= -89.5 ? MIN_DB : db, final)} />
-  );
 }

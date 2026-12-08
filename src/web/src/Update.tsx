@@ -20,10 +20,14 @@ export function UpdateBanner() {
   if (role !== 'regie') return null;
   if (u.stage === 'downloading') {
     return (
-      <div className="banner blue" role="status">
+      // The percentage is a progress bar, not a stream of announcements.
+      <div className="banner blue">
         <Icon name="download" size={15} />
-        <span className="text">Téléchargement de WingSpeak {u.latest}… {Math.round(u.progress * 100)} %</span>
-        <div className="progress"><div style={{ width: `${u.progress * 100}%` }} /></div>
+        <span className="text">Téléchargement de WingSpeak {u.latest}…</span>
+        <div className="progress" role="progressbar" aria-label={`Téléchargement de WingSpeak ${u.latest}`}
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(u.progress * 100)}>
+          <div style={{ width: `${u.progress * 100}%` }} />
+        </div>
       </div>
     );
   }

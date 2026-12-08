@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import type { Strip } from '../../shared/types.ts';
 import { send } from './api.ts';
@@ -52,13 +52,23 @@ export function Sidebar({ sources, mixes, strips }: { sources: Strip[]; mixes: S
   );
 }
 
-function StripItem({ strip, owner }: { strip: Strip; owner?: string }) {
+/** A strip as shown everywhere (the list, the card being dragged): its colour bar and its label. */
+export function StripTag({ strip }: { strip: Strip }) {
+  return (
+    <>
+      <span className="bar" style={strip.color ? { background: strip.color } : undefined} />
+      <span className="label tnum">{strip.label}</span>
+    </>
+  );
+}
+
+// Memoised: 40 to 70 of them, each with its own drag handle; they redraw only when their strip changes.
+const StripItem = memo(function StripItem({ strip, owner }: { strip: Strip; owner?: string }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `s:${strip.id}` });
   return (
     <div ref={setNodeRef} className={`strip${owner ? ' used' : ''}${isDragging ? ' dragging' : ''}`} {...attributes} {...listeners}
       aria-label={`${strip.label} ${strip.name}`} aria-roledescription="voie déplaçable">
-      <span className="bar" style={strip.color ? { background: strip.color } : undefined} />
-      <span className="label tnum">{strip.label}</span>
+      <StripTag strip={strip} />
       {/* A strip without a name shows who uses it instead of "Sans nom". */}
       <span className="name">{strip.name || owner || <span className="tertiary">Sans nom</span>}</span>
       {owner ? (
@@ -69,4 +79,4 @@ function StripItem({ strip, owner }: { strip: Strip; owner?: string }) {
       ) : null}
     </div>
   );
-}
+});

@@ -14,6 +14,8 @@ const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
 const EXE = 'WingSpeak.exe';
+/** No byte received for this long: the download is given up. */
+const STALL_MS = 30_000;
 
 interface Asset {
   url: string;
@@ -50,6 +52,7 @@ export class Updater {
   info: UpdateInfo;
   private asset: Asset | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private firstCheck: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     current: string,
@@ -61,8 +64,13 @@ export class Updater {
       current, stage: 'idle', latest: null, notes: '', page: null, progress: 0, error: null,
       canInstall: Updater.installed(), skipped, checkedAt: null,
     };
-    // Installers of past updates are not needed any more.
-    fs.rmSync(updateFolder(), { recursive: true, force: true });
+    // Installers of past updates are not needed any more. Right after an update the installer may
+    // still hold its file: never a reason not to start.
+    try {
+      fs.rmSync(updateFolder(), { recursive: true, force: true });
+    } catch {
+      /* removed next time */
+    }
   }
 
   /** Running the installed WingSpeak.exe (not bun, not a copy without its uninstaller). */
@@ -79,9 +87,10 @@ export class Updater {
 
   setAutomatic(on: boolean) {
     if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    if (this.firstCheck) clearTimeout(this.firstCheck);
+    this.timer = this.firstCheck = null;
     if (!on) return;
-    setTimeout(() => this.check(true), 4000);
+    this.firstCheck = setTimeout(() => this.check(true), 4000);
     this.timer = setInterval(() => this.check(true), 12 * 3600 * 1000);
   }
 
@@ -137,35 +146,47 @@ export class Updater {
     const asset = this.asset;
     const version = this.info.latest;
     this.set({ stage: 'downloading', progress: 0, error: null });
+    // A download that stops moving for this long is given up (the user can try again).
+    const stalled = new AbortController();
+    let idle = setTimeout(() => stalled.abort(), STALL_MS);
+    const folder = updateFolder();
+    const file = path.join(folder, `WingSpeak-Setup-${version}.exe`);
     try {
-      const res = await fetch(asset.url, { headers: { 'User-Agent': `WingSpeak/${this.info.current}` }, redirect: 'follow' });
+      const res = await fetch(asset.url, { headers: { 'User-Agent': `WingSpeak/${this.info.current}` }, redirect: 'follow', signal: stalled.signal });
       if (!res.ok || !res.body) throw new Error(`téléchargement refusé (${res.status})`);
       const total = asset.size || Number(res.headers.get('content-length')) || 0;
       const hasher = new Bun.CryptoHasher('sha256');
-      const chunks: Uint8Array[] = [];
+      fs.mkdirSync(folder, { recursive: true });
+      const out = Bun.file(file).writer(); // written as it arrives: the installer never sits in memory
       let done = 0;
       let lastReport = 0;
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        chunks.push(chunk);
-        hasher.update(chunk);
-        done += chunk.length;
-        if (total && Date.now() - lastReport > 200) {
-          lastReport = Date.now();
-          this.set({ progress: Math.min(1, done / total) });
+      try {
+        for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+          clearTimeout(idle);
+          idle = setTimeout(() => stalled.abort(), STALL_MS);
+          out.write(chunk);
+          hasher.update(chunk);
+          done += chunk.length;
+          if (total && Date.now() - lastReport > 200) {
+            lastReport = Date.now();
+            this.set({ progress: Math.min(1, done / total) });
+          }
         }
+      } finally {
+        await out.end();
       }
       if (asset.size && done !== asset.size) throw new Error('le fichier reçu est incomplet');
       if (asset.sha256 && hasher.digest('hex') !== asset.sha256) throw new Error('le fichier reçu ne correspond pas à celui qui a été publié');
-      const folder = updateFolder();
-      fs.mkdirSync(folder, { recursive: true });
-      const file = path.join(folder, `WingSpeak-Setup-${version}.exe`);
-      fs.writeFileSync(file, Buffer.concat(chunks));
       this.set({ stage: 'installing', progress: 1 });
       const child = spawn(file, ['/SILENT', '/NORESTART', `/RELAUNCH=${EXE}`], { detached: true, stdio: 'ignore' });
       child.unref();
       this.onInstalling();
     } catch (e) {
-      this.set({ stage: 'error', error: `La mise à jour a échoué : ${e instanceof Error ? e.message : String(e)}` });
+      const why = stalled.signal.aborted ? 'le téléchargement ne progresse plus' : e instanceof Error ? e.message : String(e);
+      this.set({ stage: 'error', error: `La mise à jour a échoué : ${why}` });
+      fs.rmSync(file, { force: true });
+    } finally {
+      clearTimeout(idle);
     }
   }
 }

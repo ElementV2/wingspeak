@@ -67,15 +67,32 @@ export function installOverlayScrollbars() {
     fadeLater();
   };
 
+  // At most one measure per frame: scroll and pointer events come much faster than the screen.
+  let frame = 0;
+  let pending: (() => void) | null = null;
+  const later = (job: () => void) => {
+    pending = job;
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      const run = pending;
+      pending = null;
+      run?.();
+    });
+  };
+
   document.addEventListener('scroll', (e) => {
     const el = e.target;
-    if (el instanceof HTMLElement && canScroll(el)) show(el);
+    if (el instanceof HTMLElement) later(() => canScroll(el) && show(el));
   }, true);
 
   document.addEventListener('pointermove', (e) => {
-    if (drag || e.target === thumb) return;
-    const el = scrollingBoxAt(e.target);
-    if (el && e.clientX >= el.getBoundingClientRect().right - HOVER_ZONE) show(el);
+    // A button held (a slider, a drag): nothing to show, and no layout to force.
+    if (drag || e.buttons !== 0 || e.target === thumb) return;
+    const { target, clientX } = e;
+    later(() => {
+      const el = scrollingBoxAt(target);
+      if (el && clientX >= el.getBoundingClientRect().right - HOVER_ZONE) show(el);
+    });
   }, { passive: true });
 
   window.addEventListener('resize', place);

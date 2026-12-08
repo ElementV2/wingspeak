@@ -6,3 +6,7 @@ src/server/assets.gen.ts
 
 # Bun compile leftovers
 *.bun-build
+
+# Local only
+.env*
+.claude/settings.local.json

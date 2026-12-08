@@ -6,7 +6,7 @@ import { send, updatePerson } from './api.ts';
 // cutting the ear cuts the mic, giving it back gives the mic back as it was, opening the mic of
 // someone deafened gives the ear back. Nothing about those rules is repeated here.
 
-export function setMicMuted(person: Person, muted: boolean) {
+function setMicMuted(person: Person, muted: boolean) {
   updatePerson(person.id, { micMuted: muted });
 }
 

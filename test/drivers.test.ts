@@ -84,7 +84,7 @@ test('WING: identity, names, mono/stereo, node dumps and writes', async () => {
     }
     return null;
   });
-  const d = start(new WingDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: '127.0.0.1' }));
+  const d = start(new WingDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
   await until(() => d.info.ready);
   expect(d.info.model).toBe('WING Compact');
   expect(d.info.firmware).toBe('3.0.6');
@@ -144,7 +144,7 @@ test('X32: identity, linked pairs, level law, writes and /xremote pushes', async
     if (a.endsWith('/fader')) return [a, [f(0.75)]];
     return null;
   });
-  const d = start(new X32Driver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: '127.0.0.1' }));
+  const d = start(new X32Driver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
   await until(() => d.info.ready);
   expect(d.info.model).toBe('X32 Compact');
   await until(() => d.source('ch:1')?.stereo === true && d.mix('bus:3')?.stereo === true);
@@ -152,9 +152,11 @@ test('X32: identity, linked pairs, level law, writes and /xremote pushes', async
   expect(ch1.label).toBe('Ch 1-2');
   expect(ch1.members).toEqual([1, 2]);
   expect(ch1.name).toBe('Réal');
-  expect(d.source('ch:2')).toBeUndefined();
+  // The second strip of a linked pair is the pair: someone whose mic was "ch:2" keeps being routed.
+  expect(d.source('ch:2')?.id).toBe('ch:1');
+  expect(d.topology.sources.some((st) => st.id === 'ch:2')).toBe(false);
   expect(d.mix('bus:3')!.label).toBe('Bus 3-4');
-  expect(d.mix('bus:4')).toBeUndefined();
+  expect(d.mix('bus:4')?.id).toBe('bus:3');
   expect(d.mix('bus:1')!.faderDb).toBeCloseTo(0);
   expect(d.topology.mixes.length).toBe(15);
   const s5 = d.getSend(d.source('ch:5')!, d.mix('bus:3')!);
@@ -181,5 +183,30 @@ test('X32: identity, linked pairs, level law, writes and /xremote pushes', async
   await until(() => d.getSend(d.source('ch:7')!, d.mix('bus:1')!).on === true);
   // Linking buses on the desk merges them into one mix
   fake.push('/config/buslink/1-2', [i(1)]);
-  await until(() => d.mix('bus:1')?.stereo === true && !d.mix('bus:2'));
+  await until(() => d.mix('bus:1')?.stereo === true && d.mix('bus:2')?.id === 'bus:1');
+
+  // Unlinking channels 1-2 at the desk: channel 2 is on its own, the sends the app had switched on for it go off.
+  fake.writes.length = 0;
+  fake.push('/config/chlink/1-2', [i(0)]);
+  await until(() => fake.writes.includes('/ch/02/mix/03/on 0'));
+  expect(fake.writes).not.toContain('/ch/01/mix/03/on 0');
+  await until(() => d.source('ch:2')?.id === 'ch:2');
+
+  // A channel fader moved at the desk is not ours: the topology stays the same object.
+  const topo = d.topology;
+  fake.push('/ch/05/mix/fader', [f(0.3)]);
+  await wait(100);
+  expect(d.topology).toBe(topo);
 }, 15000);
+
+test('a stopped driver tells nobody anything', async () => {
+  let calls = 0;
+  const fake = await fakeConsole((a) => (a === '/xinfo' ? ['/xinfo', [s('127.0.0.1'), s('X'), s('X32'), s('4')]] : null));
+  const d = new X32Driver({ changed() { calls++; }, log() {} }, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' });
+  d.start();
+  await until(() => d.info.status === 'online');
+  d.stop();
+  const after = calls;
+  await wait(200);
+  expect(calls).toBe(after);
+});

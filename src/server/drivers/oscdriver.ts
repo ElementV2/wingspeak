@@ -1,4 +1,4 @@
-import type { ConsoleKind } from '../../shared/types.ts';
+import type { ConsoleIdentity, ConsoleKind, Strip } from '../../shared/types.ts';
 import { describe, type OscArg, type OscMessage } from '../osc.ts';
 import { OscLink } from '../udp.ts';
 import { Driver, sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
@@ -10,6 +10,8 @@ export interface OscDialect {
   port: number;
   /** Address the console answers with its identity: the ping, and the round-trip time. */
   ping: string;
+  /** Reads the identity out of the ping's answer. */
+  identify: (m: OscMessage) => ConsoleIdentity | null;
   /** Messages per burst and pause between bursts (the X32 drops packets when flooded). */
   burst: number;
   gapMs: number;
@@ -20,11 +22,15 @@ export interface OscDialect {
 const TICK_MS = 250;
 const PING_MS = 2000;
 const LOST_MS = 6000;
+/** Lost this long: the socket is made again (the network card may have changed address). */
+const RELINK_MS = 15000;
+/** Round-trip changes smaller than this are not worth telling every client. */
+const RTT_STEP_MS = 2;
 
 /**
- * The connection life every OSC console shares: socket, ping and round-trip time, lost detection,
- * going online (then re-reading everything), the ready deadline, logged writes, and the known
- * state of the sends. A console driver only says what to poll and how to read its replies.
+ * The connection life every OSC console shares: socket, ping and round-trip time, lost detection
+ * and reconnection, going online (then re-reading everything), the ready deadline, logged writes,
+ * and the known state of the sends. A console driver only says what to poll and how to read its replies.
  */
 export abstract class OscDriver extends Driver {
   protected link: OscLink | null = null;
@@ -35,6 +41,7 @@ export abstract class OscDriver extends Driver {
   private lastReply = 0;
   private lastPing = 0;
   private pingSent = 0;
+  private lastLink = 0;
 
   constructor(host: DriverHost, kind: ConsoleKind, protected opts: DriverOptions, private dialect: OscDialect) {
     super(host, kind, opts.ip);
@@ -43,30 +50,42 @@ export abstract class OscDriver extends Driver {
   /** Periodic reads while online (called every 250 ms). */
   protected abstract poll(now: number): void;
   /** One message from the console, after the link bookkeeping. */
-  protected abstract handle(m: OscMessage, now: number): void;
+  protected abstract handle(m: OscMessage): void;
+  /** Re-read everything: called each time the console comes online. */
+  protected abstract refresh(): void;
   /** Just came online, before the full refresh. */
   protected onOnline(_now: number): void {}
 
   start() {
-    const d = this.dialect;
-    const port = this.opts.port ?? d.port;
+    if (this.ticker || this.stopped) return;
     this.setInfo({ status: 'connecting', error: null });
-    this.link = new OscLink(this.opts.ip, port, (m) => this.receive(m), (e) => this.onError(e), d.burst, d.gapMs, this.opts.localAddress);
-    this.host.log('info', `${d.name} : connexion à ${this.opts.ip}:${port} (OSC)`);
+    this.openLink();
     this.ticker = setInterval(() => this.tick(), TICK_MS);
     this.tick();
   }
 
   stop() {
     if (this.ticker) clearInterval(this.ticker);
-    if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.ticker = this.readyTimer = null;
+    this.ticker = null;
+    this.clearReady();
     this.link?.close();
     this.link = null;
     this.setInfo({ status: 'off', ready: false });
+    this.dispose();
+  }
+
+  private openLink() {
+    const d = this.dialect;
+    const port = this.opts.port ?? d.port;
+    this.link?.close();
+    this.lastLink = Date.now();
+    this.link = new OscLink(this.opts.ip, port, (m) => this.receive(m), (e) => this.onError(e), d.burst, d.gapMs, this.opts.localAddress?.());
+    this.host.log('info', `${d.name} : connexion à ${this.opts.ip}:${port} (OSC)`);
   }
 
   private onError(e: Error) {
+    // A cable pulled during a big read fails every packet: one line, not a thousand.
+    if (e.message === this.info.error) return;
     this.setInfo({ error: e.message });
     this.host.log('error', `${this.dialect.name} : ${e.message}`);
   }
@@ -79,37 +98,60 @@ export abstract class OscDriver extends Driver {
     }
     const online = this.info.status === 'online';
     if (online && now - this.lastReply > LOST_MS) {
+      this.clearReady();
+      this.link?.clearReads();
       this.setInfo({ status: 'lost', ready: false, rttMs: null });
       this.host.log('error', `${this.dialect.name} : la console ne répond plus`);
     }
+    if (!online && now - Math.max(this.lastReply, this.lastLink) > RELINK_MS) this.openLink();
     if (online) this.poll(now);
   }
 
   private receive(m: OscMessage) {
     const now = Date.now();
     this.lastReply = now;
+    if (this.info.error) this.setInfo({ error: null });
     if (this.info.status !== 'online') {
-      this.setInfo({ status: 'online', error: null });
+      this.setInfo({ status: 'online', ready: false, error: null });
       this.host.log('info', `${this.dialect.name} : console en ligne`);
       this.onOnline(now);
+      this.link?.clearReads();
       this.refresh();
     }
-    if (m.address === this.dialect.ping && this.pingSent) {
-      this.setInfo({ rttMs: now - this.pingSent });
-      this.pingSent = 0;
+    if (m.address === this.dialect.ping) {
+      if (this.pingSent) {
+        const rtt = now - this.pingSent;
+        if (this.info.rttMs === null || Math.abs(rtt - this.info.rttMs) >= RTT_STEP_MS) this.setInfo({ rttMs: rtt });
+        this.pingSent = 0;
+      }
+      const id = this.dialect.identify(m);
+      if (id) this.setInfo({ ...id, ip: id.ip || this.opts.ip });
+      return;
     }
-    this.handle(m, now);
+    this.handle(m);
+  }
+
+  private clearReady() {
+    if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyTimer = null;
   }
 
   /** Starts the ready deadline: call from refresh(). */
   protected armReady() {
-    if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.readyTimer = setTimeout(() => this.setInfo({ ready: true }), this.dialect.readyAfterMs);
+    this.clearReady();
+    this.readyTimer = setTimeout(() => {
+      this.readyTimer = null;
+      if (this.info.status === 'online') this.setInfo({ ready: true });
+    }, this.dialect.readyAfterMs);
   }
 
   protected write(address: string, args: OscArg[]) {
     this.link?.write(address, args);
     this.host.log('out', describe({ address, args }));
+  }
+
+  getSend(src: Strip, mix: Strip): SendState {
+    return this.sends.get(sendKey(src.id, mix.id)) ?? {};
   }
 
   /** A send read back from the console. Journals it when it changed a value already known (changed elsewhere). */
@@ -127,7 +169,10 @@ export abstract class OscDriver extends Driver {
     this.changed('sends');
   }
 
-  /** A send the app just wrote: known at once, so the next reconcile does not write it again. */
+  /**
+   * A send the app just wrote, stored as the console will report it back (`db` already in the
+   * console's own resolution), so the read-back is not mistaken for a change made at the desk.
+   */
   protected noteWritten(src: string, mix: string, on: boolean, db: number) {
     const key = sendKey(src, mix);
     this.sends.set(key, { ...this.sends.get(key), on, ...(on ? { db } : {}) });

@@ -1,6 +1,9 @@
 import os from 'node:os';
 import path from 'node:path';
 
+/** The launcher window's title: how a second WingSpeak.exe finds the first one's window. */
+export const WINDOW_TITLE = 'WingSpeak';
+
 /** This machine's own files (WebView2 profile, its DLL, window preferences), apart from the app's data. */
 export const localDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'WingSpeak');
 

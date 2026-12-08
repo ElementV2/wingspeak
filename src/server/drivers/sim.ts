@@ -1,6 +1,6 @@
 import { MIN_DB, type SimModel, type Strip, type StripKind } from '../../shared/types.ts';
 import { WING_COLORS, x32Color } from '../../shared/colors.ts';
-import { Driver, sendKey, type DriverHost, type SendState } from './driver.ts';
+import { Driver, makeStrip, sendKey, type DriverHost, type SendState } from './driver.ts';
 
 // A console in memory, shaped like a WING or an X32, to build and demo without hardware.
 
@@ -20,12 +20,12 @@ export class SimDriver extends Driver {
       for (let n = 1; n <= count; n++) {
         const st = stereo(n);
         if (!wing && st && n % 2 === 0) continue; // X32: a linked pair is one strip
-        out.push({
-          id: `${kind}:${n}`, kind, index: n, members: !wing && st ? [n, n + 1] : [n],
-          label: !wing && st ? `${label} ${n}-${n + 1}` : `${label} ${n}`,
-          name: named(n), color: named(n) ? color(n) : null, stereo: st, muted: false,
+        const pair = !wing && st;
+        out.push(makeStrip(kind, n, pair ? `${label} ${n}-${n + 1}` : `${label} ${n}`, {
+          members: pair ? [n, n + 1] : [n],
+          name: named(n), color: named(n) ? color(n) : null, stereo: st,
           faderDb: kind === 'bus' || kind === 'mtx' ? 0 : null,
-        });
+        }));
       }
       return out;
     };
@@ -62,12 +62,9 @@ export class SimDriver extends Driver {
 
   stop() {
     this.timers.forEach(clearTimeout);
+    this.timers.length = 0;
     this.setInfo({ status: 'off', ready: false });
-  }
-
-  refresh() {
-    this.changed('topology');
-    this.changed('sends');
+    this.dispose();
   }
 
   getSend(src: Strip, mix: Strip): SendState {

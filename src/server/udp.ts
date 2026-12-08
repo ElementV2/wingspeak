@@ -24,7 +24,9 @@ export class OscLink {
     localAddress?: string,
   ) {
     this.sock = dgram.createSocket('udp4');
-    this.sock.on('message', (data) => {
+    this.sock.on('message', (data, from) => {
+      // Only the console counts: a stray datagram must not pass for an answer.
+      if (from.address !== this.host || from.port !== this.port) return;
       const m = decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
       if (m) this.onMessage(m);
     });
@@ -56,8 +58,9 @@ export class OscLink {
     this.raw(encode(address, args));
   }
 
-  get backlog() {
-    return this.high.length + this.low.length;
+  /** Drops the queries still waiting (the console went away; a refresh asks again). */
+  clearReads() {
+    this.low.length = 0;
   }
 
   private raw(buf: Uint8Array) {

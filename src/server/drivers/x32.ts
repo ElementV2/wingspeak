@@ -1,7 +1,7 @@
 import type { Strip } from '../../shared/types.ts';
 import { x32Color } from '../../shared/colors.ts';
 import { f, i, numArg, strArg, type OscMessage } from '../osc.ts';
-import { sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
+import { makeStrip, sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
 import { parseXinfo } from './identity.ts';
 import { OscDriver } from './oscdriver.ts';
 import { dbToX32, x32ToDb } from './x32law.ts';
@@ -22,6 +22,13 @@ type SrcKind = 'ch' | 'aux';
 const SRC_PATH: Record<SrcKind, string> = { ch: 'ch', aux: 'auxin' };
 const SRC_COUNT: Record<SrcKind, number> = { ch: 32, aux: 8 };
 
+/** Every physical source's base path: /ch/01 … /ch/32, /auxin/01 … /auxin/08. */
+function forEachSource(fn: (base: string) => void) {
+  for (const kind of ['ch', 'aux'] as SrcKind[]) {
+    for (let n = 1; n <= SRC_COUNT[kind]; n++) fn(`/${SRC_PATH[kind]}/${pad(n)}`);
+  }
+}
+
 interface Phys {
   name: string;
   color: number;
@@ -33,18 +40,28 @@ export class X32Driver extends OscDriver {
   private links = { ch: new Array<boolean>(16).fill(false), aux: new Array<boolean>(4).fill(false), bus: new Array<boolean>(8).fill(false) };
   private phys = new Map<string, Phys>(); // "ch:3", "aux:1", "bus:7"
   private lastRemote = 0;
-  private lastFull = 0;
+  private lastProps = 0;
+  private lastSends = 0;
   private sendReplies = 0;
   private rebuildQueued = false;
+  /**
+   * Sends the app switched on for the second channel of a linked pair ("ch:2|7"): if the pair is
+   * unlinked at the desk, that channel is on its own and nobody asked for it to be heard.
+   */
+  private pairedSends = new Set<string>();
 
   constructor(host: DriverHost, opts: DriverOptions) {
-    super(host, 'x32', opts, { name: 'X32/M32', port: 10023, ping: '/xinfo', burst: 8, gapMs: 5, readyAfterMs: 6000 });
+    super(host, 'x32', opts, {
+      name: 'X32/M32', port: 10023, ping: '/xinfo', identify: (m) => parseXinfo(m.args),
+      burst: 8, gapMs: 5, readyAfterMs: 6000,
+    });
     this.rebuild();
   }
 
   protected poll(now: number) {
     if (now - this.lastRemote >= 8000) this.remote(now);
-    if (now - this.lastFull >= 60000) this.readAll();
+    if (now - this.lastProps >= 60_000) this.readProps();
+    if (now - this.lastSends >= 300_000) this.readSends();
   }
 
   /** Asks the console to push changes made elsewhere for the next 10 s. */
@@ -57,14 +74,16 @@ export class X32Driver extends OscDriver {
     this.remote(now);
   }
 
-  refresh() {
+  protected refresh() {
     this.sendReplies = 0;
-    this.readAll();
+    this.readProps();
+    this.readSends();
     this.armReady();
   }
 
-  private readAll() {
-    this.lastFull = Date.now();
+  /** Links, names, colours, mutes, bus faders: 84 queries. */
+  private readProps() {
+    this.lastProps = Date.now();
     const l = this.link;
     if (!l) return;
     for (let k = 1; k <= 31; k += 2) l.read(`/config/chlink/${k}-${k + 1}`);
@@ -73,18 +92,22 @@ export class X32Driver extends OscDriver {
     for (let b = 1; b <= 16; b++) {
       for (const p of ['config/name', 'config/color', 'mix/on', 'mix/fader']) l.read(`/bus/${pad(b)}/${p}`);
     }
-    for (const kind of ['ch', 'aux'] as SrcKind[]) {
-      for (let n = 1; n <= SRC_COUNT[kind]; n++) {
-        const base = `/${SRC_PATH[kind]}/${pad(n)}`;
-        l.read(`${base}/config/name`);
-        l.read(`${base}/config/color`);
-        l.read(`${base}/mix/on`);
-        for (let b = 1; b <= 16; b++) {
-          l.read(`${base}/mix/${pad(b)}/on`);
-          l.read(`${base}/mix/${pad(b)}/level`);
-        }
+    forEachSource((base) => {
+      for (const p of ['config/name', 'config/color', 'mix/on']) l.read(`${base}/${p}`);
+    });
+  }
+
+  /** Every send of every source: 1 280 queries (/xremote pushes the changes in between). */
+  private readSends() {
+    this.lastSends = Date.now();
+    const l = this.link;
+    if (!l) return;
+    forEachSource((base) => {
+      for (let b = 1; b <= 16; b++) {
+        l.read(`${base}/mix/${pad(b)}/on`);
+        l.read(`${base}/mix/${pad(b)}/level`);
       }
-    }
+    });
   }
 
   private physOf(key: string): Phys {
@@ -96,11 +119,6 @@ export class X32Driver extends OscDriver {
   protected handle(m: OscMessage) {
     const a = m.address;
     const nv = () => numArg(m.args);
-    if (a === '/xinfo') {
-      const id = parseXinfo(m.args);
-      this.setInfo({ ...id, ip: id.ip || this.opts.ip });
-      return;
-    }
     let r = /^\/config\/(chlink|auxlink|buslink)\/(\d+)-\d+$/.exec(a);
     if (r) {
       const v = nv();
@@ -108,6 +126,7 @@ export class X32Driver extends OscDriver {
       const arr = r[1] === 'chlink' ? this.links.ch : r[1] === 'auxlink' ? this.links.aux : this.links.bus;
       const k = (Number(r[2]) - 1) / 2;
       if (arr[k] !== v >= 0.5) {
+        if (arr[k] && r[1] !== 'buslink') this.unpair(r[1] === 'chlink' ? 'ch' : 'aux', Number(r[2]) + 1);
         arr[k] = v >= 0.5;
         this.queueRebuild();
       }
@@ -116,6 +135,7 @@ export class X32Driver extends OscDriver {
     r = /^\/(ch|auxin|bus)\/(\d\d)\/(config\/name|config\/color|mix\/on|mix\/fader)$/.exec(a);
     if (r) {
       const kind = r[1] === 'auxin' ? 'aux' : r[1]!;
+      if (r[3] === 'mix/fader' && kind !== 'bus') return; // a channel fader moving: not ours to show
       const p = this.physOf(physId(kind, Number(r[2])));
       const before = JSON.stringify(p);
       if (r[3] === 'config/name') p.name = strArg(m.args) ?? '';
@@ -140,8 +160,10 @@ export class X32Driver extends OscDriver {
     this.rebuildQueued = true;
     queueMicrotask(() => {
       this.rebuildQueued = false;
+      if (this.stopped) return;
+      const before = JSON.stringify(this.topology);
       this.rebuild();
-      this.changed('topology');
+      if (JSON.stringify(this.topology) !== before) this.changed('topology');
     });
   }
 
@@ -156,13 +178,11 @@ export class X32Driver extends OscDriver {
         const a = this.phys.get(physId(kind, n));
         const b = pair ? this.phys.get(physId(kind, n + 1)) : undefined;
         const name = a?.name || b?.name || '';
-        out.push({
-          id: `${kind}:${n}`, kind, index: n, members,
-          label: pair ? `${label} ${n}-${n + 1}` : `${label} ${n}`,
-          name, color: x32Color(a?.color ?? 0), stereo: !!pair,
+        out.push(makeStrip(kind, n, pair ? `${label} ${n}-${n + 1}` : `${label} ${n}`, {
+          members, name, color: x32Color(a?.color ?? 0), stereo: !!pair,
           muted: a ? !a.on : false,
           faderDb: kind === 'bus' ? a?.fader ?? null : null,
-        });
+        }));
       }
       return out;
     };
@@ -183,11 +203,17 @@ export class X32Driver extends OscDriver {
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {
     // A linked bus pair is fed by its odd send; a linked channel pair needs both channels written.
     const bus = mix.members[0]!;
+    const level = dbToX32(db);
     for (const m of src.members) {
       const p = `/${SRC_PATH[src.kind as SrcKind]}/${pad(m)}/mix/${pad(bus)}`;
-      if (on) this.write(`${p}/level`, [f(dbToX32(db))]);
+      if (on) this.write(`${p}/level`, [f(level)]);
       this.write(`${p}/on`, [i(on ? 1 : 0)]);
-      this.noteWritten(physId(src.kind, m), physId('bus', bus), on, db);
+      this.noteWritten(physId(src.kind, m), physId('bus', bus), on, x32ToDb(level));
+      if (m !== src.members[0]) {
+        const key = sendKey(physId(src.kind, m), String(bus));
+        if (on) this.pairedSends.add(key);
+        else this.pairedSends.delete(key);
+      }
     }
   }
 
@@ -200,11 +226,23 @@ export class X32Driver extends OscDriver {
   }
 
   setMixFader(mix: Strip, db: number) {
+    const level = dbToX32(db);
     for (const m of mix.members) {
-      this.write(`/bus/${pad(m)}/mix/fader`, [f(dbToX32(db))]);
-      this.physOf(physId('bus', m)).fader = db;
+      this.write(`/bus/${pad(m)}/mix/fader`, [f(level)]);
+      this.physOf(physId('bus', m)).fader = x32ToDb(level); // as the console will report it
     }
     this.queueRebuild();
+  }
+
+  /** A channel pair was unlinked at the desk: the second channel's sends the app had switched on go off. */
+  private unpair(kind: SrcKind, even: number) {
+    for (const key of [...this.pairedSends]) {
+      const [src, bus] = key.split('|');
+      if (src !== physId(kind, even)) continue;
+      this.write(`/${SRC_PATH[kind]}/${pad(even)}/mix/${pad(Number(bus))}/on`, [i(0)]);
+      this.noteWritten(src, physId('bus', Number(bus)), false, 0);
+      this.pairedSends.delete(key);
+    }
   }
 
   prepareSend(src: Strip, mix: Strip) {

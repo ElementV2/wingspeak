@@ -87,6 +87,7 @@ export function decode(data: Uint8Array): OscMessage | null {
         case 'b': {
           const len = view.getInt32(o);
           o += 4;
+          if (len < 0 || o + len > data.length) return null;
           args.push({ type: 'b', value: data.slice(o, o + len) });
           o += pad4(len);
           break;
@@ -115,7 +116,7 @@ export function strArg(args: OscArg[], k = 0): string | undefined {
 /** The k-th argument as a number, or undefined when it is not an int or a float. */
 export function numArg(args: OscArg[], k = 0): number | undefined {
   const a = args[k];
-  return a?.type === 'i' || a?.type === 'f' ? a.value : undefined;
+  return (a?.type === 'i' || a?.type === 'f') && Number.isFinite(a.value) ? a.value : undefined;
 }
 
 /** Readable one-line form for the log. */

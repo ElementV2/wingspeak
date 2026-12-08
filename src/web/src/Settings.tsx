@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ConsoleKind, Settings as S } from '../../shared/types.ts';
+import type { ConsoleKind, Preset, Settings as S } from '../../shared/types.ts';
 import { copyAddress, getIdentity, patchIdentity, send, setIdentity, subscribeLog, toast, updateSettings, useSnap } from './api.ts';
 import { Icon, Segmented, Sheet, Toggle, consoleStatus, fmtClock, fmtDateTime } from './ui.tsx';
 import { LevelRow } from './Controls.tsx';
@@ -22,7 +22,7 @@ function RegieSettings({ onClose }: { onClose: () => void }) {
       fixed
       onClose={onClose}
       head={
-        <Segmented label="Rubrique" value={tab} onChange={setTab} options={[
+        <Segmented tabs label="Rubrique" value={tab} onChange={setTab} options={[
           ['console', 'Console'], ['routing', 'Écoutes'], ['presets', 'Configurations'], ['access', 'Accès'], ['updates', 'Mises à jour'], ['log', 'Journal'],
         ]} />
       }
@@ -52,6 +52,7 @@ export function ConsoleTab({ settings }: { settings: S }) {
   const [ip, setIp] = useState(settings.ip);
   useEffect(() => setIp(settings.ip), [settings.ip]);
   const info = con?.info;
+  // Enter leaves the field; the blur that follows commits, once.
   const commitIp = (v: string) => v.trim() !== settings.ip && updateSettings({ ip: v.trim() });
   return (
     <>
@@ -72,7 +73,7 @@ export function ConsoleTab({ settings }: { settings: S }) {
             <span className="grow">Adresse IP</span>
             <input className="field narrow tnum" placeholder="192.168.1.50" value={ip} inputMode="decimal"
               onChange={(e) => setIp(e.target.value)} onBlur={(e) => commitIp(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && commitIp((e.target as HTMLInputElement).value)} aria-label="Adresse IP de la console" />
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} aria-label="Adresse IP de la console" />
             <button type="button" className="btn" disabled={scan.running} onClick={() => send({ t: 'console.scan' })}>
               {scan.running ? 'Recherche…' : 'Rechercher'}
             </button>
@@ -170,8 +171,10 @@ export function RoutingTab({ settings }: { settings: S }) {
   );
 }
 
+const NO_PRESETS: Preset[] = [];
+
 export function PresetsTab() {
-  const presets = useSnap((s) => s.state?.presets ?? []);
+  const presets = useSnap((s) => s.state?.presets ?? NO_PRESETS);
   const [name, setName] = useState('');
   return (
     <>
@@ -246,7 +249,7 @@ const LOG_TAGS: Record<string, string> = { out: 'Envoi', in: 'Console', info: 'I
 export function LogTab() {
   const log = useSnap((s) => s.log);
   const ref = useRef<HTMLDivElement>(null);
-  const lastHeight = useRef(0);
+  const newest = useRef(0);
   useEffect(() => {
     subscribeLog(true);
     return () => subscribeLog(false);
@@ -254,16 +257,22 @@ export function LogTab() {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const grown = el.scrollHeight - lastHeight.current;
-    if (el.scrollTop > 24 && grown > 0) el.scrollTop += grown; // reading older lines: keep them in place
-    else el.scrollTop = 0;
-    lastHeight.current = el.scrollHeight;
+    if (el.scrollTop > 24) {
+      // Reading older lines: the new ones come in above, push the view down by exactly their height.
+      let added = 0;
+      for (const row of el.children) {
+        if (Number((row as HTMLElement).dataset.seq) <= newest.current) break;
+        added += (row as HTMLElement).offsetHeight;
+      }
+      el.scrollTop += added;
+    } else el.scrollTop = 0;
+    newest.current = log[log.length - 1]?.seq ?? 0;
   }, [log]);
   const lines = [];
   for (let k = log.length - 1; k >= 0; k--) {
     const l = log[k]!;
     lines.push(
-      <div key={`${l.t}-${k}`} className={`l ${l.dir}`}>
+      <div key={l.seq} data-seq={l.seq} className={`l ${l.dir}`}>
         <span className="t tnum">{fmtClock.format(l.t)}</span>
         <span className="tag">{LOG_TAGS[l.dir] ?? l.dir}</span>
         <span className="msg">{l.text}</span>

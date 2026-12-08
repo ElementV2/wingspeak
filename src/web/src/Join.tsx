@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { AppState, Person } from '../../shared/types.ts';
+import { NAME_MAX, type AppState, type Person } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity, updatePerson, useSnap } from './api.ts';
 import { Select, Sheet } from './ui.tsx';
 import { buildStripIndex, stripOptions } from './strips.ts';
@@ -85,7 +85,7 @@ export function Join({ state, onDone, current }: { state: AppState; onDone?: () 
           </div>
           <div className="row">
             <span className="grow">Nom <span className="hint">(facultatif)</span></span>
-            <input className="field wide" value={name} maxLength={30} placeholder={autoName || 'Ex. Cadreur 1'}
+            <input className="field wide" value={name} maxLength={NAME_MAX} placeholder={autoName || 'Ex. Cadreur 1'}
               onChange={(e) => setName(e.target.value)} aria-label="Nom" />
           </div>
         </div>

@@ -1,7 +1,7 @@
 import { clampDb, type Strip, type StripKind } from '../../shared/types.ts';
 import { WING_COLORS } from '../../shared/colors.ts';
 import { f, i, numArg, s, strArg, type OscArg, type OscMessage } from '../osc.ts';
-import { sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
+import { makeStrip, type DriverHost, type DriverOptions } from './driver.ts';
 import { parseWingId } from './identity.ts';
 import { OscDriver } from './oscdriver.ts';
 import { parseDb, parseNodeDump, parseNumber } from './wingnode.ts';
@@ -13,7 +13,6 @@ import { parseDb, parseNodeDump, parseNumber } from './wingnode.ts';
 
 const COUNTS: Record<StripKind, number> = { ch: 40, aux: 8, bus: 16, mtx: 8 };
 const LABEL: Record<StripKind, string> = { ch: 'Ch', aux: 'Aux', bus: 'Bus', mtx: 'Mtx' };
-
 
 /** Replies to a GET are ,sff (text, raw 0..1, value) or ,sfi; events are a single ,f or ,i: the value is the last one. */
 function argNum(args: OscArg[]): number | undefined {
@@ -29,12 +28,12 @@ export class WingDriver extends OscDriver {
   private dumps = new Set<string>();
 
   constructor(host: DriverHost, opts: DriverOptions) {
-    super(host, 'wing', opts, { name: 'WING', port: 2223, ping: '/?', burst: 64, gapMs: 1, readyAfterMs: 4000 });
+    super(host, 'wing', opts, {
+      name: 'WING', port: 2223, ping: '/?', identify: (m) => parseWingId(strArg(m.args) ?? ''),
+      burst: 64, gapMs: 1, readyAfterMs: 4000,
+    });
     const make = (kind: StripKind): Strip[] =>
-      Array.from({ length: COUNTS[kind] }, (_, k) => ({
-        id: `${kind}:${k + 1}`, kind, index: k + 1, members: [k + 1], label: `${LABEL[kind]} ${k + 1}`,
-        name: '', color: null, stereo: kind === 'bus' || kind === 'mtx', muted: false, faderDb: null,
-      }));
+      Array.from({ length: COUNTS[kind] }, (_, k) => makeStrip(kind, k + 1, `${LABEL[kind]} ${k + 1}`, { stereo: kind === 'bus' || kind === 'mtx' }));
     this.topology = { sources: [...make('ch'), ...make('aux')], mixes: [...make('bus'), ...make('mtx')] };
   }
 
@@ -54,11 +53,7 @@ export class WingDriver extends OscDriver {
     }
   }
 
-  protected onOnline() {
-    this.link?.read('/?');
-  }
-
-  refresh() {
+  protected refresh() {
     this.lastSends = this.lastProps = Date.now();
     this.dumps.clear();
     this.readProps();
@@ -90,11 +85,6 @@ export class WingDriver extends OscDriver {
 
   protected handle(m: OscMessage) {
     const a = m.address;
-    if (a === '/?') {
-      const id = parseWingId(strArg(m.args) ?? '');
-      if (id) this.setInfo({ ...id, ip: id.ip || this.opts.ip });
-      return;
-    }
     if (a === '/*' || a.endsWith('*')) {
       const msg = strArg(m.args);
       if (msg && msg !== 'OK') this.host.log('error', `WING : ${a} ${msg}`);
@@ -134,19 +124,16 @@ export class WingDriver extends OscDriver {
     }
   }
 
-  getSend(src: Strip, mix: Strip): SendState {
-    return this.sends.get(sendKey(src.id, mix.id)) ?? {};
-  }
-
   private sendPath(src: Strip, mix: Strip) {
     return `${this.base(src)}/send/${mix.kind === 'mtx' ? 'MX' + mix.index : mix.index}`;
   }
 
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {
     const p = this.sendPath(src, mix);
-    if (on) this.write(`${p}/lvl`, [f(clampDb(db))]);
+    const v = clampDb(db);
+    if (on) this.write(`${p}/lvl`, [f(v)]);
     this.write(`${p}/on`, [i(on ? 1 : 0)]);
-    this.noteWritten(src.id, mix.id, on, db);
+    this.noteWritten(src.id, mix.id, on, v);
   }
 
   setMixMute(mix: Strip, muted: boolean) {

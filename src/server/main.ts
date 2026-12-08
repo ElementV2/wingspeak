@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ServerWebSocket, Subprocess } from 'bun';
-import type { ClientMsg, ClientPresence, LogLine, Role, ServerMsg } from '../shared/types.ts';
-import { Engine, PermissionError, type Actor } from './engine.ts';
+import type { Server, ServerWebSocket, Subprocess, WebSocketHandler } from 'bun';
+import { NAME_MAX, type ClientMsg, type ClientPresence, type LogLine, type Role, type ServerMsg } from '../shared/types.ts';
+import { DEV_SERVER_PORT } from '../shared/ports.ts';
+import { Engine, LOG_HISTORY, PermissionError, type Actor } from './engine.ts';
 import { Store, dataDir } from './store.ts';
 import { Updater } from './updater.ts';
 import { autostartEnabled, setAutostart } from './autostart.ts';
 import { listInterfaces, resolveNic } from './network.ts';
-import { openBrowser } from './desktop.ts';
+import { WINDOW_TITLE, openBrowser } from './desktop.ts';
 import pkg from '../../package.json';
 
 const VERSION: string = pkg.version;
@@ -20,24 +21,158 @@ if (args[0] === '--window' && args[1]) {
 }
 
 const dev = args.includes('--dev');
-const portArg = args.find((a) => a.startsWith('--port='))?.split('=')[1];
+const portArg = Number(args.find((a) => a.startsWith('--port='))?.split('=')[1]) || null;
 const compiled = /~BUN|\$bunfs/.test(Bun.main);
 /** Proves a connection comes from our own launcher window: it gets the régie without a code. */
 const launcherToken = dev ? 'dev' : crypto.randomUUID(); // fixed while developing, to preview it
+/** Free ports tried after the chosen one when another application has it. */
+const PORT_TRIES = 20;
+/** Past this size the log file starts again (a show can run for days). */
+const LOG_FILE_MAX = 1_000_000;
 
 const store = new Store(dataDir(dev));
 
-// The installed .exe has no console window: what it would print goes to wingspeak.log instead.
+interface WsData {
+  id: string;
+}
+interface Client extends ClientPresence {
+  ws: ServerWebSocket<WsData>;
+  hello: boolean;
+  wantsLog: boolean;
+  /** What the browser said in its hello: its role is worked out again when the régie code changes. */
+  pin: string;
+  participant: boolean;
+}
+
+const clients = new Map<string, Client>();
+// Set below, once this process has its port: nothing else may happen before (see the end of the file).
+let engine: Engine;
+let updater: Updater;
+
+// ───────────── the HTTP + WebSocket server ─────────────
+
+function fetchHandler(req: Request, srv: Server<WsData>): Response | undefined {
+  const url = new URL(req.url);
+  if (url.pathname === '/ws') {
+    // A page from another site open on this PC must not drive the console.
+    const origin = req.headers.get('origin');
+    if (!dev && origin && new URL(origin).host !== req.headers.get('host')) return new Response('Interdit', { status: 403 });
+    if (srv.upgrade(req, { data: { id: crypto.randomUUID().slice(0, 8) } })) return;
+    return new Response('WebSocket attendu', { status: 400 });
+  }
+  if (url.pathname === '/api/health') return Response.json({ app: 'WingSpeak', version: VERSION, console: engine?.driver.info });
+  if (url.pathname === '/api/window' && req.method === 'POST') {
+    // A second double click on WingSpeak.exe: show the window of the one already running.
+    if (!isLoopback(srv.requestIP(req)?.address)) return new Response('Interdit', { status: 403 });
+    openWindow();
+    return Response.json({ ok: true });
+  }
+  return serveStatic(url.pathname);
+}
+
+const websocket: WebSocketHandler<WsData> = {
+  idleTimeout: 60,
+  open(ws) {
+    clients.set(ws.data.id, {
+      ws, id: ws.data.id, name: '', role: 'participant', personId: null, dragging: null,
+      hello: false, wantsLog: false, launcher: false, pin: '', participant: false,
+    });
+  },
+  message(ws, raw) {
+    const c = clients.get(ws.data.id);
+    if (!c) return;
+    let msg: ClientMsg;
+    try {
+      msg = JSON.parse(String(raw)) as ClientMsg;
+    } catch {
+      return; // not JSON: ignored
+    }
+    try {
+      onMessage(c, msg);
+    } catch (e) {
+      engine.log('error', `Message « ${String((msg as { t?: unknown }).t)} » : ${e instanceof Error ? e.message : String(e)}`);
+    }
+  },
+  close(ws) {
+    clients.delete(ws.data.id);
+    queue('presence');
+  },
+};
+
+function listen(p: number): Server<WsData> {
+  return Bun.serve<WsData>({ port: p, hostname: '0.0.0.0', fetch: fetchHandler, websocket });
+}
+
+/** WingSpeak itself already answers on this port (and not some other application)? */
+async function wingspeakAt(p: number): Promise<boolean> {
+  try {
+    const r = await fetch(`http://127.0.0.1:${p}/api/health`, { signal: AbortSignal.timeout(1500) });
+    return ((await r.json()) as { app?: string }).app === 'WingSpeak';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Takes the chosen port, or the next free one when another application (vMix…) has it.
+ * Null when it is WingSpeak that is already running there.
+ */
+async function claimPort(wanted: number): Promise<{ server: Server<WsData>; port: number } | null> {
+  try {
+    return { server: listen(wanted), port: wanted };
+  } catch {
+    if (await wingspeakAt(wanted)) return null;
+  }
+  for (let p = wanted + 1; p <= wanted + PORT_TRIES; p++) {
+    try {
+      return { server: listen(p), port: p };
+    } catch {
+      /* taken too */
+    }
+  }
+  throw new Error(`Aucun port libre entre ${wanted} et ${wanted + PORT_TRIES}`);
+}
+
+const wantedPort = dev ? DEV_SERVER_PORT : portArg ?? store.data.settings.port;
+const claimed = await claimPort(wantedPort);
+if (!claimed) {
+  // Already running (double click on the .exe): show the open instance's window and stop here,
+  // before touching its log, its console or its update folder.
+  const shown = !dev && (await import('./win32.ts')).focusWindow(WINDOW_TITLE);
+  if (!dev && !shown) await fetch(`http://127.0.0.1:${wantedPort}/api/window`, { method: 'POST' }).catch(() => undefined);
+  process.exit(0);
+}
+let server = claimed.server;
+let port = claimed.port;
+/** The port the user chose, when another application had it (shown in the launcher). */
+let portTaken: number | null = port !== wantedPort ? wantedPort : null;
+// Remembered, so participants keep the same address next time (not for a port given on the command line).
+if (portTaken !== null && !dev && !portArg) {
+  store.data.settings.port = port;
+  store.save();
+}
+
+// ───────────── log file (the installed .exe has no console window) ─────────────
+
 if (!dev) {
   const file = path.join(dataDir(dev), 'wingspeak.log');
-  try {
-    fs.writeFileSync(file, `WingSpeak ${pkg.version} — ${new Date().toISOString()}\n`);
-  } catch {
-    /* read-only folder: no log */
-  }
-  const write = (...a: unknown[]) => {
+  let size = 0;
+  const start = () => {
     try {
-      fs.appendFileSync(file, a.map((x) => (x instanceof Error ? x.stack : String(x))).join(' ') + '\n');
+      const head = `WingSpeak ${VERSION} — ${new Date().toISOString()}\n`;
+      fs.writeFileSync(file, head);
+      size = head.length;
+    } catch {
+      /* read-only folder: no log */
+    }
+  };
+  start();
+  const write = (...a: unknown[]) => {
+    const line = a.map((x) => (x instanceof Error ? x.stack : String(x))).join(' ') + '\n';
+    if (size + line.length > LOG_FILE_MAX) start();
+    try {
+      fs.appendFileSync(file, line);
+      size += line.length;
     } catch {
       /* ignore */
     }
@@ -45,21 +180,12 @@ if (!dev) {
   console.log = write;
   console.error = write;
 }
-const port = Number(portArg) || store.data.settings.port || 8080;
+if (portTaken !== null) console.log(`Port ${portTaken} occupé par une autre application : WingSpeak utilise ${port}`);
+
 // The Run key is the truth (the user may have turned it off in Windows' startup apps).
 if (compiled) store.data.settings.autostart = autostartEnabled();
 
-interface Client extends ClientPresence {
-  ws: ServerWebSocket<WsData>;
-  hello: boolean;
-  wantsLog: boolean;
-  launcher: boolean;
-}
-interface WsData {
-  id: string;
-}
-
-const clients = new Map<string, Client>();
+// ───────────── messages to the browsers ─────────────
 
 /** Addresses to give to the people joining: the chosen card's, or every card's. */
 function lanUrls(): string[] {
@@ -68,7 +194,7 @@ function lanUrls(): string[] {
 }
 
 function networkMsg(): ServerMsg {
-  return { t: 'network', interfaces: listInterfaces(), urls: lanUrls() };
+  return { t: 'network', interfaces: listInterfaces(), urls: lanUrls(), port, portTaken };
 }
 
 function send(c: Client, msg: ServerMsg) {
@@ -80,10 +206,11 @@ function broadcast(msg: ServerMsg, filter: (c: Client) => boolean = () => true) 
   for (const c of clients.values()) if (c.hello && filter(c)) c.ws.send(text);
 }
 
-// Coalesce bursts of changes (a drag, a console poll) into one message per kind and per tick.
+// Bursts of changes (a slider dragged, a console poll) go out as one message per kind every 50 ms.
+const QUEUE_MS = 50;
 const queued = new Set<'state' | 'console' | 'presence'>();
 function queue(kind: 'state' | 'console' | 'presence') {
-  if (!queued.size) setTimeout(flushQueued, 0);
+  if (!queued.size) setTimeout(flushQueued, QUEUE_MS);
   queued.add(kind);
 }
 function flushQueued() {
@@ -97,62 +224,63 @@ function flushQueued() {
 
 function presence(): ClientPresence[] {
   return [...clients.values()].filter((c) => c.hello)
-    .map(({ id, name, role, personId, dragging }) => ({ id, name, role, personId, dragging }));
+    .map(({ id, name, role, personId, dragging, launcher }) => ({ id, name, role, personId, dragging, launcher }));
 }
 
-const engine = new Engine(store, {
-  state: () => queue('state'),
-  console: () => queue('console'),
-  log: (lines: LogLine[]) => {
-    for (const l of lines) if (l.dir === 'error' || l.dir === 'info') console.log(`[${l.dir}] ${l.text}`);
-    broadcast({ t: 'log', lines }, (c) => c.wantsLog && c.role === 'regie');
-  },
-  scan: (running, results) => broadcast({ t: 'scan', running, results }, (c) => c.role === 'regie'),
-  toast: (kind, text, to?: Actor) => {
-    const msg: ServerMsg = { t: 'toast', kind, text };
-    if (!to) broadcast(msg);
-    else for (const c of clients.values()) if (c.role === to.role && c.personId === to.personId) send(c, msg);
-  },
-  quit: () => shutdown(),
-});
+function roleOf(c: Client): Role {
+  return c.launcher ? 'regie' : c.participant ? 'participant' : engine.roleFor(c.pin);
+}
 
-const updater = new Updater(
-  VERSION,
-  store.data.skippedVersion ?? null,
-  (info) => broadcast({ t: 'update', info }),
-  () => setTimeout(shutdown, 800), // the installer replaces our files once we are gone
-);
-updater.setAutomatic(store.data.settings.autoUpdate);
+/** Everything a browser needs after its hello (or after its role changed). */
+function welcome(c: Client) {
+  send(c, { t: 'welcome', clientId: c.id, role: c.role, urls: lanUrls(), version: VERSION });
+  send(c, { t: 'state', state: engine.appState() });
+  send(c, { t: 'console', ...engine.consoleView() });
+  if (c.role === 'regie') send(c, { t: 'scan', running: engine.scanning, results: engine.scanResults });
+  send(c, { t: 'update', info: updater.info });
+  send(c, networkMsg());
+  queue('presence');
+}
+
+/** The régie code changed: who is régie is worked out again for everyone already connected. */
+function recomputeRoles() {
+  for (const c of clients.values()) {
+    if (!c.hello) continue;
+    const role = roleOf(c);
+    if (role === c.role) continue;
+    c.role = role;
+    if (role !== 'regie') c.wantsLog = false;
+    welcome(c);
+  }
+}
 
 function onMessage(c: Client, msg: ClientMsg) {
   if (msg.t === 'hello') {
     c.hello = true;
     c.launcher = !!msg.launcher && msg.launcher === launcherToken;
-    c.name = c.launcher ? 'Lanceur' : String(msg.name || 'Invité').slice(0, 30);
-    c.role = c.launcher ? 'regie' : msg.participant ? 'participant' : engine.roleFor(msg.pin);
-    c.personId = !c.launcher && msg.personId && engine.data.persons[msg.personId] ? msg.personId : null;
-    send(c, { t: 'welcome', clientId: c.id, role: c.role, urls: lanUrls(), version: VERSION, launcher: c.launcher, port });
-    send(c, { t: 'state', state: engine.appState() });
-    send(c, { t: 'console', ...engine.consoleView() });
-    if (c.role === 'regie') send(c, { t: 'scan', running: engine.scanning, results: engine.scanResults });
-    send(c, { t: 'update', info: updater.info });
-    send(c, networkMsg());
-    queue('presence');
+    c.name = c.launcher ? 'Lanceur' : String(msg.name || 'Invité').slice(0, NAME_MAX);
+    c.pin = typeof msg.pin === 'string' ? msg.pin : '';
+    c.participant = !!msg.participant;
+    c.role = roleOf(c);
+    c.personId = !c.launcher && typeof msg.personId === 'string' && engine.data.persons[msg.personId] ? msg.personId : null;
+    // A wrong régie code answers a second later: guessing it by trying every code takes forever.
+    if (c.pin && c.role !== 'regie' && !c.participant) setTimeout(() => clients.has(c.id) && welcome(c), 1000);
+    else welcome(c);
     return;
   }
   if (!c.hello) return;
   switch (msg.t) {
     case 'claim':
-      c.personId = msg.personId && engine.data.persons[msg.personId] ? msg.personId : null;
+      c.personId = typeof msg.personId === 'string' && engine.data.persons[msg.personId] ? msg.personId : null;
       queue('presence');
       return;
     case 'drag':
-      c.dragging = msg.personId;
+      c.dragging = typeof msg.personId === 'string' && engine.data.persons[msg.personId] ? msg.personId : null;
       queue('presence');
       return;
     case 'log.subscribe':
-      c.wantsLog = msg.on && c.role === 'regie';
-      if (c.wantsLog) send(c, { t: 'log', lines: engine.history.slice(-300), reset: true });
+      c.wantsLog = !!msg.on && c.role === 'regie';
+      if (c.wantsLog) send(c, { t: 'log', lines: engine.history.slice(-LOG_HISTORY), reset: true });
       return;
     case 'open.browser':
       if (c.role === 'regie') openBrowser(dev ? 'http://localhost:5173' : `http://localhost:${port}`);
@@ -170,31 +298,64 @@ function onMessage(c: Client, msg: ClientMsg) {
       }
       return;
   }
-  const autoBefore = store.data.settings.autoUpdate;
-  const startBefore = store.data.settings.autostart;
+  if (msg.t === 'settings.update' && msg.patch && 'port' in msg.patch && !c.launcher) {
+    // Changing the port from a browser would cut that very browser off: the launcher only.
+    send(c, { t: 'toast', kind: 'error', text: 'Le port se règle dans la fenêtre WingSpeak du PC régie' });
+    return;
+  }
+  const before = { ...store.data.settings };
   try {
-    const result = engine.handle(msg, { role: c.role, personId: c.personId });
+    const result = engine.handle(msg, { role: c.role, personId: c.personId, clientId: c.id });
     if (msg.t === 'person.create' && msg.self && result?.createdId) {
       // This browser is now that person.
       c.personId = result.createdId;
       send(c, { t: 'created', personId: result.createdId });
       queue('presence');
     }
-    if (store.data.settings.autoUpdate !== autoBefore) updater.setAutomatic(store.data.settings.autoUpdate);
-    if (msg.t === 'settings.update' && 'nic' in msg.patch) broadcast(networkMsg());
-    if (store.data.settings.autostart !== startBefore) {
-      const want = store.data.settings.autostart;
-      if (!compiled || !setAutostart(want, process.execPath)) {
-        store.data.settings.autostart = startBefore;
-        queue('state');
-        send(c, { t: 'toast', kind: 'error', text: compiled ? 'Impossible de modifier le démarrage avec Windows' : 'Seulement avec WingSpeak installé' });
-      }
-    }
   } catch (e) {
     const text = e instanceof Error ? e.message : String(e);
     send(c, { t: 'toast', kind: 'error', text });
     if (!(e instanceof PermissionError)) engine.log('error', text);
+    return;
   }
+  if (msg.t !== 'settings.update') return;
+  const s = store.data.settings;
+  if (s.autoUpdate !== before.autoUpdate) updater.setAutomatic(s.autoUpdate);
+  if (s.nic !== before.nic) broadcast(networkMsg());
+  if (s.pin !== before.pin) recomputeRoles();
+  if (s.port !== before.port) movePort(s.port, c);
+  if (s.autostart !== before.autostart && (!compiled || !setAutostart(s.autostart, process.execPath))) {
+    s.autostart = before.autostart;
+    queue('state');
+    send(c, { t: 'toast', kind: 'error', text: compiled ? 'Impossible de modifier le démarrage avec Windows' : 'Seulement avec WingSpeak installé' });
+  }
+}
+
+/** The port chosen in the launcher: the server moves there, and so does the launcher window. */
+function movePort(next: number, c: Client) {
+  let moved: Server<WsData>;
+  try {
+    moved = listen(next);
+  } catch {
+    store.data.settings.port = port;
+    store.save();
+    queue('state');
+    send(c, { t: 'toast', kind: 'error', text: `Le port ${next} est déjà utilisé par une autre application` });
+    return;
+  }
+  const old = server;
+  server = moved;
+  port = next;
+  portTaken = null;
+  broadcast({ t: 'toast', kind: 'info', text: `WingSpeak passe sur le port ${next} : les participants doivent rouvrir la nouvelle adresse` });
+  broadcast(networkMsg());
+  engine.log('info', `Port changé : ${next}`);
+  // The launcher's page lives on the old port: it opens again on the new one.
+  const win = windowProc;
+  windowProc = null;
+  win?.kill();
+  if (!dev) openWindow();
+  setTimeout(() => old.stop(true), 500);
 }
 
 // ───────────── static files (the built interface, embedded in the .exe) ─────────────
@@ -220,7 +381,7 @@ function serveStatic(pathname: string): Response {
   });
 }
 
-// ───────────── server ─────────────
+// ───────────── launcher window ─────────────
 
 let windowProc: Subprocess | null = null;
 let quitting = false;
@@ -229,7 +390,7 @@ let quitting = false;
 function openWindow(hidden = false) {
   if (process.platform !== 'win32') return;
   if (windowProc && windowProc.exitCode === null) {
-    void import('./win32.ts').then((m) => m.focusWindow('WingSpeak'));
+    void import('./win32.ts').then((m) => m.focusWindow(WINDOW_TITLE));
     return;
   }
   // While developing, the page comes from Vite (which forwards /ws to this server).
@@ -240,7 +401,8 @@ function openWindow(hidden = false) {
   const proc = Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
   windowProc = proc;
   void proc.exited.then(() => {
-    if (windowProc === proc) windowProc = null;
+    if (windowProc !== proc) return; // replaced (the port moved): not a request to quit
+    windowProc = null;
     // Closing the launcher quits WingSpeak (the console keeps its settings). Not while developing.
     if (!quitting && !dev) shutdown();
   });
@@ -250,56 +412,33 @@ function isLoopback(ip: string | undefined) {
   return !!ip && (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1');
 }
 
-let server: ReturnType<typeof Bun.serve<WsData>>;
-try {
-  server = Bun.serve<WsData>({
-    port,
-    hostname: '0.0.0.0',
-    fetch(req, srv) {
-      const url = new URL(req.url);
-      if (url.pathname === '/ws') {
-        if (srv.upgrade(req, { data: { id: crypto.randomUUID().slice(0, 8) } })) return;
-        return new Response('WebSocket attendu', { status: 400 });
-      }
-      if (url.pathname === '/api/health') return Response.json({ ok: true, version: VERSION, console: engine.driver.info });
-      if (url.pathname === '/api/window' && req.method === 'POST') {
-        // A second double click on WingSpeak.exe: show the window of the one already running.
-        if (!isLoopback(srv.requestIP(req)?.address)) return new Response('Interdit', { status: 403 });
-        openWindow();
-        return Response.json({ ok: true });
-      }
-      return serveStatic(url.pathname);
-    },
-    websocket: {
-      idleTimeout: 60,
-      open(ws) {
-        clients.set(ws.data.id, {
-          ws, id: ws.data.id, name: '', role: 'participant' as Role, personId: null, dragging: null, hello: false, wantsLog: false, launcher: false,
-        });
-      },
-      message(ws, raw) {
-        const c = clients.get(ws.data.id);
-        if (!c) return;
-        try {
-          onMessage(c, JSON.parse(String(raw)) as ClientMsg);
-        } catch {
-          /* malformed message */
-        }
-      },
-      close(ws) {
-        clients.delete(ws.data.id);
-        queue('presence');
-      },
-    },
-  });
-} catch (e) {
-  // Already running (double click on the .exe): show the open instance's window instead.
-  console.error(`Port ${port} déjà utilisé : WingSpeak tourne sans doute déjà.`, e instanceof Error ? e.message : '');
-  // This new process has the right to bring a window to the front; the running server may not.
-  const shown = !dev && (await import('./win32.ts')).focusWindow('WingSpeak');
-  if (!dev && !shown) await fetch(`http://127.0.0.1:${port}/api/window`, { method: 'POST' }).catch(() => undefined);
-  process.exit(0);
-}
+// ───────────── start ─────────────
+
+engine = new Engine(store, {
+  state: () => queue('state'),
+  console: () => queue('console'),
+  log: (lines: LogLine[]) => {
+    for (const l of lines) if (l.dir === 'error' || l.dir === 'info') console.log(`[${l.dir}] ${l.text}`);
+    broadcast({ t: 'log', lines }, (c) => c.wantsLog && c.role === 'regie');
+  },
+  scan: (running, results) => broadcast({ t: 'scan', running, results }, (c) => c.role === 'regie'),
+  toast: (kind, text, to?: Actor) => {
+    const msg: ServerMsg = { t: 'toast', kind, text };
+    if (!to?.clientId) broadcast(msg);
+    else {
+      const c = clients.get(to.clientId);
+      if (c) send(c, msg);
+    }
+  },
+});
+
+updater = new Updater(
+  VERSION,
+  store.data.skippedVersion ?? null,
+  (info) => broadcast({ t: 'update', info }),
+  () => setTimeout(shutdown, 800), // the installer replaces our files once we are gone
+);
+updater.setAutomatic(store.data.settings.autoUpdate);
 
 console.log(`WingSpeak ${VERSION} — http://localhost:${port}`);
 for (const u of lanUrls()) console.log(`  sur le réseau : ${u}`);
@@ -313,11 +452,16 @@ function shutdown() {
   quitting = true;
   windowProc?.kill();
   broadcast({ t: 'toast', kind: 'info', text: 'Le serveur WingSpeak s’est arrêté' });
-  engine.shutdown();
-  setTimeout(() => {
-    server.stop(true);
-    process.exit(0);
-  }, 200);
+  try {
+    engine.shutdown();
+  } catch (e) {
+    console.error('Arrêt :', e);
+  } finally {
+    setTimeout(() => {
+      server.stop(true);
+      process.exit(0);
+    }, 200);
+  }
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

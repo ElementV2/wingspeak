@@ -1,4 +1,5 @@
 import { LISTEN_MUTE_DB, clampDb, type Person, type Room } from '../shared/types.ts';
+import { sendKey } from './drivers/driver.ts';
 
 /**
  * The whole "TeamSpeak" rule, in one place.
@@ -7,7 +8,7 @@ import { LISTEN_MUTE_DB, clampDb, type Person, type Room } from '../shared/types
  * or it is the listener's own mic and they want to hear themselves; never when the mic is muted,
  * nor when the listener muted that speaker for themselves.
  */
-export function hears(listener: Person, speaker: Person, roomOf: Map<string, string>): { on: boolean; db: number } {
+function hears(listener: Person, speaker: Person, roomOf: Map<string, string>): { on: boolean; db: number } {
   const self = listener.id === speaker.id;
   const room = roomOf.get(listener.id);
   const together = self ? listener.hearSelf : speaker.broadcast || (room !== undefined && roomOf.get(speaker.id) === room);
@@ -19,7 +20,7 @@ export function hears(listener: Person, speaker: Person, roomOf: Map<string, str
   return { on, db };
 }
 
-export function roomIndex(rooms: Room[]): Map<string, string> {
+function roomIndex(rooms: Room[]): Map<string, string> {
   const roomOf = new Map<string, string>();
   for (const r of rooms) for (const id of r.members) roomOf.set(id, r.id);
   return roomOf;
@@ -45,7 +46,7 @@ export function computeRouting(rooms: Room[], persons: Record<string, Person>): 
     for (const speaker of all) {
       if (!speaker.mic) continue;
       const { on, db } = hears(listener, speaker, roomOf);
-      const key = `${speaker.mic}|${listener.ear}`;
+      const key = sendKey(speaker.mic, listener.ear);
       // Two people on the same strip should not happen (the app prevents it); if it does, on wins.
       if (out.get(key)?.on && !on) continue;
       out.set(key, { mic: speaker.mic, ear: listener.ear, on, db });

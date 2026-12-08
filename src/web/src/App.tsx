@@ -3,17 +3,17 @@ import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
-import { type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
+import { NAME_MAX, type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
 import { movePerson, send, updatePerson, useIdentity, useSnap } from './api.ts';
 import { Avatar, PersonRow } from './Person.tsx';
 import { buildStripIndex, type StripIndex } from './strips.ts';
 import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
-import { Sidebar } from './Sidebar.tsx';
+import { Sidebar, StripTag } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
 import { MeBar, SelfVolume, UserVolume } from './Me.tsx';
-import { Icon, Menu, Notices, Sheet, consoleModel, consoleStatus, useLasting, type MenuItem } from './ui.tsx';
+import { Connecting, Icon, Menu, Notices, ServerLost, Sheet, Toasts, consoleModel, consoleStatus, useLasting, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
 
@@ -35,6 +35,9 @@ function dragIds(e: DragOverEvent | DragEndEvent): { a: string; o: string | null
   return { a: String(e.active.id), o: e.over ? String(e.over.id) : null };
 }
 
+/** People sorted as one reads them: accents ignored, "Cadreur 2" before "Cadreur 10". */
+const byName = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+
 export function App() {
   const connected = useSnap((s) => s.connected);
   const everConnected = useSnap((s) => s.everConnected);
@@ -45,16 +48,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
 
-  // A page load is quick: the logo alone, the words only if it takes a while.
-  const slow = useLasting(!state || !con, 800);
-  if (!state || !con) {
-    return (
-      <div className="connecting">
-        <img src="/icon.svg" width={48} height={48} alt="" />
-        <div style={{ visibility: slow ? 'visible' : 'hidden' }}>{everConnected ? 'Reconnexion au serveur WingSpeak…' : 'Connexion au serveur WingSpeak…'}</div>
-      </div>
-    );
-  }
+  if (!state || !con) return <Connecting text={everConnected ? 'Reconnexion au serveur WingSpeak…' : 'Connexion au serveur WingSpeak…'} />;
   const regie = role === 'regie';
   return (
     <div className="app">
@@ -87,7 +81,7 @@ function TitleBar({ info, connected, regie, onOptions }: { info: ConsoleInfo; co
         <span>WingSpeak</span>
       </div>
       <div className="right">
-        <span className="console-state" role="status" title={details} aria-label={details}>
+        <span className="console-state" role="img" title={details} aria-label={`${model} : ${st.text}`}>
           <span className={`dot ${st.dot}`} />
           <span className="name">{model}</span>
         </span>
@@ -105,9 +99,7 @@ function BoardNotices({ info, regie, connected, onOptions }: { info: ConsoleInfo
   const consoleDown = useLasting(info.status !== 'online');
   return (
     <Notices>
-      {serverLost && (
-        <div className="banner red" role="alert"><span className="dot red pulse" /><span className="text">Connexion au serveur perdue, reconnexion…</span></div>
-      )}
+      {serverLost && <ServerLost text="Connexion au serveur perdue, reconnexion…" />}
       <UpdateBanner />
       {!serverLost && consoleDown && (
         <div className="banner" role="status">
@@ -307,8 +299,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
           <div className="overlay-card"><Avatar person={activePerson} /> {activePerson.name}</div>
         ) : activeStrip ? (
           <div className="overlay-card strip">
-            <span className="bar" style={activeStrip.color ? { background: activeStrip.color } : undefined} />
-            <span className="tertiary tnum">{activeStrip.label}</span> {activeStrip.name || 'Sans nom'}
+            <StripTag strip={activeStrip} /> {activeStrip.name || 'Sans nom'}
           </div>
         ) : null}
       </DragOverlay>
@@ -338,15 +329,15 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   const { setNodeRef } = useDroppable({ id: `c:${key}` });
   const [menu, setMenu] = useState<DOMRect | null>(null);
   // Alphabetical, like a Discord channel ("Cadreur 2" before "Cadreur 10").
-  const members = (layout[key] ?? []).filter((id) => state.persons[id])
-    .sort((x, y) => state.persons[x]!.name.localeCompare(state.persons[y]!.name, 'fr', { numeric: true, sensitivity: 'base' }));
+  const members = useMemo(() => (layout[key] ?? []).filter((id) => state.persons[id])
+    .sort((x, y) => byName.compare(state.persons[x]!.name, state.persons[y]!.name)), [layout, key, state.persons]);
   const here = !!meId && members.includes(meId);
   const myself = meId ? state.persons[meId] : undefined;
   const canJoin = !!meId && !!state.persons[meId] && !here;
   const join = () => canJoin && movePerson(meId!, room ? room.id : null);
   const items: MenuItem[] = room ? [
     { label: 'Renommer…', icon: 'pencil' as const, onClick: () => onRename(room) },
-    { swatches: { colors: PALETTE, onPick: (color) => send({ t: 'room.update', id: room.id, patch: { color } }) } },
+    { swatches: { colors: PALETTE, current: room.color % PALETTE.length, onPick: (color) => send({ t: 'room.update', id: room.id, patch: { color } }) } },
     ...(regie ? [
       { separator: true },
       ...(index > 0 ? [{ label: 'Déplacer vers la gauche', icon: 'arrowLeft' as const, onClick: () => send({ t: 'room.move', id: room.id, index: index - 1 }) }] : []),
@@ -361,16 +352,13 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
     join();
   };
   return (
-    <section className={`room section${room ? '' : ' lobby'}${over ? ' over' : ''}${here ? ' here' : ''}${canJoin ? ' joinable' : ''}${landed === `c:${key}` ? ' landed' : ''}`}
+    <section className={`room section${over ? ' over' : ''}${here ? ' here' : ''}${canJoin ? ' joinable' : ''}${landed === `c:${key}` ? ' landed' : ''}`}
       aria-label={room ? room.name : 'Hors groupe'} aria-current={here ? 'location' : undefined} onDoubleClick={onDoubleClick}
       title={canJoin ? (room ? 'Double-cliquez pour rejoindre ce groupe' : 'Double-cliquez pour sortir de votre groupe') : undefined}>
       <div className="section-title room-head">
         {room ? <span className="swatch" style={{ background: PALETTE[room.color % PALETTE.length] }} /> : <Icon name="person" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />}
         <span className="room-name">{room ? room.name : 'Hors groupe'}</span>
         <span className="grow" />
-        {canJoin && (
-          <button type="button" className="btn small" onClick={join}>{room ? 'Rejoindre' : 'Sortir du groupe'}</button>
-        )}
         {room && (
           <button type="button" className="iconbtn" aria-label="Options du groupe" onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}>
             <Icon name="more" size={15} />
@@ -384,11 +372,18 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
               onContext={myself?.ear && state.persons[id]!.mic ? (x, y) => onUserVolume(id, x, y) : undefined}
               canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} landed={landed === `p:${id}`} online={online} />
           ))}
-        {!members.length && (
+        {/* The next place in the group, to take it: a double click (or Enter) and you are in. */}
+        {canJoin && (
+          <div className="join-row" role="button" tabIndex={0} aria-label={room ? `Rejoindre ${room.name}` : 'Sortir de mon groupe'}
+            title="Double-cliquez pour y aller" onDoubleClick={join}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), join())}>
+            <Icon name={room ? 'plus' : 'leave'} size={14} />
+            {room ? 'Rejoindre le groupe' : 'Sortir de mon groupe'}
+          </div>
+        )}
+        {!members.length && !canJoin && (
           <div className="empty">
-            {room
-              ? canJoin ? 'Groupe vide : double-cliquez pour y entrer.' : 'Groupe vide : glissez des personnes ici, elles s’entendront entre elles.'
-              : 'Personne n’attend ici. Hors groupe, on n’entend personne.'}
+            {room ? 'Groupe vide : glissez des personnes ici, elles s’entendront entre elles.' : 'Personne n’attend ici. Hors groupe, on n’entend personne.'}
           </div>
         )}
       </div>
@@ -417,7 +412,7 @@ function RoomSheet({ room, count, joining, onClose }: { room: Room | null; count
       <form className="group" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="row">
           <span className="grow">Nom</span>
-          <input className="field wide" autoFocus value={name} maxLength={40} placeholder={placeholder}
+          <input className="field wide" autoFocus value={name} maxLength={NAME_MAX} placeholder={placeholder}
             onChange={(e) => setName(e.target.value)} aria-label="Nom du groupe" />
         </div>
       </form>
@@ -453,18 +448,4 @@ function MePanel({ me, state, strips, online, onJoin }: {
   return <MeBar me={me} state={state} strips={strips} online={online} />;
 }
 
-// ───────────── toasts ─────────────
 
-export function Toasts() {
-  const toasts = useSnap((s) => s.toasts);
-  return (
-    <div className="toasts" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className="toast">
-          <span className={`dot ${t.kind === 'error' ? 'red' : 'green'}`} />
-          {t.text}
-        </div>
-      ))}
-    </div>
-  );
-}

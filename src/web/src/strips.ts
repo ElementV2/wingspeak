@@ -38,3 +38,17 @@ export function stripOptions({ kind, index, self, none, lockTaken }: {
     }),
   ];
 }
+
+const NONE = { mic: 'Aucun micro', ear: 'Aucune écoute' } as const;
+const WORD = { mic: 'Micro', ear: 'Écoute' } as const;
+
+/** What a person's mic or ear reads as: "Ch 3", "Aucun micro", or a strip the console does not have. */
+export function routeLabel(kind: 'mic' | 'ear', id: string | null, strip: Strip | undefined): string {
+  if (!id) return NONE[kind];
+  return strip ? strip.label : `${id} introuvable`;
+}
+
+/** The same, spelled out (tooltips): "Micro : Ch 3". */
+export function routeText(kind: 'mic' | 'ear', id: string | null, strip: Strip | undefined): string {
+  return id ? `${WORD[kind]} : ${routeLabel(kind, id, strip)}` : NONE[kind];
+}

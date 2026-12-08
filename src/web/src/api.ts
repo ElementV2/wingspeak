@@ -14,20 +14,28 @@ export interface Toast {
   text: string;
 }
 
+/** A journal line as the page keeps it: with a number that never changes. */
+interface JournalLine extends LogLine {
+  seq: number;
+}
+const LOG_KEEP = 600;
+let logSeq = 0;
+
 export interface Snap {
   connected: boolean;
   everConnected: boolean;
   clientId: string | null;
   role: Role;
-  launcher: boolean;
+  /** The port the server listens on, and the one it wanted if another application had it. */
   port: number | null;
+  portTaken: number | null;
   urls: string[];
   interfaces: NetInterface[];
   state: AppState | null;
   console: { info: ConsoleInfo; topology: Topology } | null;
   presence: ClientPresence[];
   scan: { running: boolean; results: ScanResult[] };
-  log: LogLine[];
+  log: JournalLine[];
   update: UpdateInfo | null;
   toasts: Toast[];
 }
@@ -42,7 +50,7 @@ export interface Identity {
 
 const ID_KEY = 'wingspeak.identity';
 
-export function loadIdentity(): Identity | null {
+function loadIdentity(): Identity | null {
   try {
     const v = JSON.parse(localStorage.getItem(ID_KEY) || 'null');
     return v && typeof v.name === 'string' ? { name: v.name, pin: v.pin ?? '', personId: v.personId ?? null, participant: !!v.participant } : null;
@@ -58,8 +66,8 @@ let snap: Snap = {
   everConnected: false,
   clientId: null,
   role: 'participant',
-  launcher: false,
   port: null,
+  portTaken: null,
   urls: [],
   interfaces: [],
   state: null,
@@ -86,7 +94,6 @@ export function useSnap<T>(sel: (s: Snap) => T): T {
   return useSyncExternalStore(subscribe, () => sel(snap));
 }
 
-export const getSnap = () => snap;
 
 // ───────────── socket ─────────────
 
@@ -146,7 +153,7 @@ function onMessage(m: ServerMsg) {
         location.reload();
         return;
       }
-      set({ connected: true, everConnected: true, clientId: m.clientId, role: m.role, urls: m.urls, launcher: m.launcher, port: m.port });
+      set({ connected: true, everConnected: true, clientId: m.clientId, role: m.role, urls: m.urls });
       if (!LAUNCHER_TOKEN && identity?.pin && m.role !== 'regie') toast('error', 'Code régie incorrect');
       return;
     case 'state': {
@@ -155,18 +162,26 @@ function onMessage(m: ServerMsg) {
       set({ state: m.state });
       return;
     }
-    case 'console':
-      set({ console: { info: m.info, topology: m.topology } });
+    case 'console': {
+      // Most console messages only change its state (round trip, ready): the strips stay the same
+      // object, so nothing that shows them draws again.
+      const prev = snap.console?.topology;
+      const topology = prev && JSON.stringify(prev) === JSON.stringify(m.topology) ? prev : m.topology;
+      set({ console: { info: m.info, topology } });
       return;
+    }
     case 'presence':
       set({ presence: m.clients });
       return;
     case 'scan':
       set({ scan: { running: m.running, results: m.results } });
       return;
-    case 'log':
-      set({ log: (m.reset ? m.lines : [...snap.log, ...m.lines]).slice(-600) });
+    case 'log': {
+      // Each line gets a number of its own: the journal keeps its rows when old ones drop off.
+      const lines = m.lines.map((l) => ({ ...l, seq: ++logSeq }));
+      set({ log: (m.reset ? lines : [...snap.log, ...lines]).slice(-LOG_KEEP) });
       return;
+    }
     case 'update':
       set({ update: m.info });
       return;
@@ -174,7 +189,7 @@ function onMessage(m: ServerMsg) {
       toast(m.kind, m.text);
       return;
     case 'network':
-      set({ interfaces: m.interfaces, urls: m.urls });
+      set({ interfaces: m.interfaces, urls: m.urls, port: m.port, portTaken: m.portTaken });
       return;
     case 'created':
       patchIdentity({ personId: m.personId });
@@ -192,7 +207,7 @@ export function send(m: ClientMsg) {
 
 // ───────────── actions used from several places ─────────────
 
-export type SettingsPatch = Extract<ClientMsg, { t: 'settings.update' }>['patch'];
+type SettingsPatch = Extract<ClientMsg, { t: 'settings.update' }>['patch'];
 
 export function updateSettings(patch: SettingsPatch) {
   send({ t: 'settings.update', patch });
@@ -204,7 +219,7 @@ export function updatePerson(id: string, patch: Partial<Person>) {
 
 /** Into a group (at the end), or out of every group with null. */
 export function movePerson(id: string, roomId: string | null) {
-  send({ t: 'person.move', id, roomId, index: 1e9 });
+  send({ t: 'person.move', id, roomId });
 }
 
 /** Changes this browser's identity, if it has one. */

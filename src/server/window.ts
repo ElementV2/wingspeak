@@ -11,13 +11,12 @@ import type { Pointer } from 'bun:ffi';
 import { SizeHint, Webview } from './webview/index.ts';
 import { lib } from './webview/ffi.ts';
 import iconFile from '../../assets/app.ico' with { type: 'file' };
-import { localDir, openBrowser } from './desktop.ts';
+import { WINDOW_TITLE, localDir, openBrowser } from './desktop.ts';
 import {
   SC_MAXIMIZE, SC_MINIMIZE, TrayIcon, WM_CLOSE, WM_SYSCOMMAND, WM_TRAY,
   centerWindow, lockWindowSize, popupMenu, registerMessage, setIcon, showWindow, styleWindow, subclassWindow, systemIsDark,
 } from './win32.ts';
 
-export const WINDOW_TITLE = 'WingSpeak';
 
 export interface WindowOptions {
   hidden: boolean;       // started with Windows, "démarrer réduit"
@@ -72,7 +71,7 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
   })();
   let ready = false; // the page answers: it can show the "quit?" question
   let trayMinimize = opts.trayMinimize;
-  const tray = new TrayIcon(hwnd, icon, 'WingSpeak');
+  const tray = new TrayIcon(hwnd, icon, WINDOW_TITLE);
   tray.add();
   const taskbarCreated = registerMessage('TaskbarCreated');
 

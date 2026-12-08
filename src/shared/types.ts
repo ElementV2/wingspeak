@@ -83,6 +83,7 @@ export interface Settings {
   startMinimized: boolean;    // when started with Windows, only the icon in the notification area
   trayMinimize: boolean;      // minimising the launcher hides it in the notification area
   nic: string;                // network card (interface name) used for the console; '' = automatic
+  port: number;               // the port of the interface and its live connection (changed from the launcher only)
   hasPin: boolean;            // read-only view of the régie PIN
 }
 
@@ -129,6 +130,7 @@ export interface ClientPresence {
   role: Role;
   personId: string | null; // "who I am", for participants
   dragging: string | null; // person id being dragged
+  launcher: boolean;       // WingSpeak's own window on the régie PC, not a person
 }
 
 export interface ScanResult extends ConsoleIdentity {
@@ -146,10 +148,10 @@ export type ClientMsg =
   | { t: 'hello'; name: string; pin?: string; personId?: string | null; launcher?: string; participant?: boolean }
   | { t: 'claim'; personId: string | null }
   | { t: 'drag'; personId: string | null }
-  | { t: 'person.create'; name?: string; mic?: string | null; ear?: string | null; roomId?: string | null; index?: number; self?: boolean }
+  | { t: 'person.create'; name?: string; mic?: string | null; ear?: string | null; roomId?: string | null; self?: boolean }
   | { t: 'person.update'; id: string; patch: Partial<Omit<Person, 'id'>> }
   | { t: 'person.delete'; id: string }
-  | { t: 'person.move'; id: string; roomId: string | null; index: number }
+  | { t: 'person.move'; id: string; roomId: string | null }
   | { t: 'room.create'; name?: string; join?: boolean }
   | { t: 'room.update'; id: string; patch: Partial<Pick<Room, 'name' | 'color'>> }
   | { t: 'room.delete'; id: string }
@@ -169,12 +171,11 @@ export type ClientMsg =
   | { t: 'update.check' }
   | { t: 'update.install' }
   | { t: 'update.skip' }
-  | { t: 'server.quit' }
   | { t: 'open.browser' };
 
 /** Messages from the server to a browser. */
 export type ServerMsg =
-  | { t: 'welcome'; clientId: string; role: Role; urls: string[]; version: string; launcher: boolean; port: number }
+  | { t: 'welcome'; clientId: string; role: Role; urls: string[]; version: string }
   | { t: 'state'; state: AppState }
   | { t: 'console'; info: ConsoleInfo; topology: Topology }
   | { t: 'presence'; clients: ClientPresence[] }
@@ -182,8 +183,11 @@ export type ServerMsg =
   | { t: 'log'; lines: LogLine[]; reset?: boolean }
   | { t: 'update'; info: UpdateInfo }
   | { t: 'created'; personId: string }
-  | { t: 'network'; interfaces: NetInterface[]; urls: string[] }
+  | { t: 'network'; interfaces: NetInterface[]; urls: string[]; port: number; portTaken: number | null }
   | { t: 'toast'; kind: 'info' | 'error'; text: string };
+
+/** Longest name of a person, a group or a configuration. */
+export const NAME_MAX = 40;
 
 export const MIN_DB = -144;
 /** A per-listener volume at or below this means "I don't hear this person". */

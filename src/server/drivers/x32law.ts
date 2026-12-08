@@ -14,7 +14,7 @@ export function x32ToDb(v: number): number {
 
 export function dbToX32(db: number): number {
   let v: number;
-  if (db <= -90) return 0;
+  if (!(db > -90)) return 0; // also NaN
   if (db < -60) v = (db + 90) / 480;
   else if (db < -30) v = (db + 70) / 160;
   else if (db < -10) v = (db + 50) / 80;

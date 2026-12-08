@@ -1,4 +1,4 @@
-import type { ConsoleInfo, ConsoleKind, LogLine, Strip, Topology } from '../../shared/types.ts';
+import type { ConsoleInfo, ConsoleKind, LogLine, Strip, StripKind, Topology } from '../../shared/types.ts';
 
 export interface SendState {
   on?: boolean;
@@ -15,7 +15,21 @@ export interface DriverOptions {
   ip: string;
   wingSubscribe: boolean;
   port?: number; // tests only: the console's fixed port otherwise
-  localAddress?: string; // send from this network card (VLAN of the console)
+  /** The address of the network card to send from (VLAN of the console), asked again at each reconnection. */
+  localAddress?: () => string | undefined;
+}
+
+export function sendKey(src: string, mix: string) {
+  return `${src}|${mix}`;
+}
+
+/** A strip as every driver builds it; only what differs is given. */
+export function makeStrip(kind: StripKind, index: number, label: string, rest: Partial<Strip> = {}): Strip {
+  return {
+    id: `${kind}:${index}`, kind, index, members: [index], label,
+    name: '', color: null, stereo: false, muted: false, faderDb: null,
+    ...rest,
+  };
 }
 
 /**
@@ -28,6 +42,8 @@ export abstract class Driver {
   topology: Topology = { sources: [], mixes: [] };
   private pending = new Set<'info' | 'topology' | 'sends'>();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** Set by stop(): a stopped driver tells nobody anything any more. */
+  protected stopped = false;
 
   constructor(protected host: DriverHost, kind: ConsoleKind, ip: string) {
     this.info = {
@@ -44,14 +60,20 @@ export abstract class Driver {
   abstract setMixFader(mix: Strip, db: number): void;
   /** Sets the send tap to pre-fader, so the app's levels do not depend on the main faders. */
   abstract prepareSend(src: Strip, mix: Strip): void;
-  /** Re-read everything (after a reconnection, or on demand). */
-  abstract refresh(): void;
 
   source(id: string): Strip | undefined {
-    return this.topology.sources.find((s) => s.id === id);
+    return findStrip(this.topology.sources, id);
   }
   mix(id: string): Strip | undefined {
-    return this.topology.mixes.find((s) => s.id === id);
+    return findStrip(this.topology.mixes, id);
+  }
+
+  /** Call from stop(): no late notification reaches the engine, which may already run another driver. */
+  protected dispose() {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.pending.clear();
   }
 
   protected setInfo(patch: Partial<ConsoleInfo>) {
@@ -65,6 +87,7 @@ export abstract class Driver {
   }
 
   protected changed(what: 'info' | 'topology' | 'sends') {
+    if (this.stopped) return;
     this.pending.add(what);
     if (this.timer) return;
     this.timer = setTimeout(() => {
@@ -89,6 +112,14 @@ export abstract class Driver {
   }
 }
 
-export function sendKey(src: string, mix: string) {
-  return `${src}|${mix}`;
+/**
+ * A strip by id, or the stereo strip a physical one belongs to: once channels 1 and 2 are linked on an
+ * X32, "ch:2" (someone's mic since before) is the linked strip "ch:1".
+ */
+function findStrip(list: Strip[], id: string): Strip | undefined {
+  const exact = list.find((s) => s.id === id);
+  if (exact) return exact;
+  const [kind, n] = id.split(':');
+  const index = Number(n);
+  return list.find((s) => s.kind === kind && s.members.includes(index));
 }

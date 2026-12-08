@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { LISTEN_MUTE_DB, MIN_DB, type AppState, type Person } from '../../shared/types.ts';
+import { useRef, useState } from 'react';
+import { LISTEN_MUTE_DB, MIN_DB, NAME_MAX, type AppState, type Person } from '../../shared/types.ts';
 import { movePerson, patchIdentity, updatePerson } from './api.ts';
 import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, LevelSlider, SelfMonitorRow } from './Controls.tsx';
 import { Avatar } from './Person.tsx';
-import { stripOptions, type StripIndex } from './strips.ts';
-import { Icon, Popover, Select, Sheet } from './ui.tsx';
+import { routeLabel, routeText, stripOptions, type StripIndex } from './strips.ts';
+import { Icon, Mute, Popover, Select, Sheet } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
 // two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
@@ -24,24 +24,18 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
         <div className="where">{room ? <>Dans <b>{room.name}</b></> : 'Hors groupe'}</div>
       </div>
       <div className="routes">
-        <span className={`route${me.micMuted ? ' off' : ''}`} title={mic ? `Micro : ${mic.label}` : 'Aucun micro'}>
-          <Icon name="mic" size={13} /> {mic ? mic.label : 'Aucun micro'}
+        <span className={`route${me.micMuted ? ' off' : ''}`} title={routeText('mic', me.mic, mic)}>
+          <Icon name="mic" size={13} /> <span className="trunc">{routeLabel('mic', me.mic, mic)}</span>
         </span>
-        <span className={`route${deaf ? ' off' : ''}`} title={ear ? `Écoute : ${ear.label}` : 'Aucune écoute'}>
-          <Icon name="ear" size={13} /> {ear ? ear.label : 'Aucune écoute'}
+        <span className={`route${deaf ? ' off' : ''}`} title={routeText('ear', me.ear, ear)}>
+          <Icon name="ear" size={13} /> <span className="trunc">{routeLabel('ear', me.ear, ear)}</span>
         </span>
       </div>
       <div className="actions">
-        <button type="button" className={`big-toggle${me.micMuted ? ' on' : ''}`} disabled={!me.mic}
-          aria-pressed={me.micMuted} aria-label={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'}
-          title={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'} onClick={() => toggleMic(me)}>
-          <Icon name={me.micMuted ? 'micOff' : 'mic'} size={20} stroke={2} />
-        </button>
-        <button type="button" className={`big-toggle${deaf ? ' on' : ''}`} disabled={!ear || !online}
-          aria-pressed={deaf} aria-label={deaf ? 'Rétablir mon écoute et mon micro' : 'Couper mon écoute et mon micro'}
-          title={deaf ? 'Rétablir mon écoute et mon micro' : 'Couper mon écoute et mon micro'} onClick={() => ear && toggleEar(ear)}>
-          <Icon name={deaf ? 'earOff' : 'ear'} size={20} stroke={2} />
-        </button>
+        <Mute big icon="mic" on={me.micMuted} disabled={!me.mic} onClick={() => toggleMic(me)}
+          label={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'} />
+        <Mute big icon="ear" on={deaf} disabled={!ear || !online} onClick={() => ear && toggleEar(ear)}
+          label={deaf ? 'Rétablir mon écoute et mon micro' : 'Couper mon écoute et mon micro'} />
         <button type="button" className="big-toggle" disabled={!room} aria-label="Sortir du groupe"
           title={room ? `Sortir de ${room.name}` : 'Vous n’êtes dans aucun groupe'} onClick={() => movePerson(me.id, null)}>
           <Icon name="leave" size={20} stroke={2} />
@@ -58,14 +52,16 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
 /** Everything about me in one place: my strips and name, then the levels. */
 function MySettings({ me, strips, online, onClose }: { me: Person; strips: StripIndex; online: boolean; onClose: () => void }) {
   const [name, setName] = useState(me.name);
+  const sent = useRef(me.name);
   const ear = me.ear ? strips.mixes.get(me.ear) : undefined;
   const update = (patch: Partial<Person>) => updatePerson(me.id, patch);
+  // Blur, Enter, OK and closing may all commit: the name goes out once.
   const commitName = () => {
     const v = name.trim();
-    if (v && v !== me.name) {
-      update({ name: v });
-      patchIdentity({ name: v });
-    }
+    if (!v || v === sent.current) return;
+    sent.current = v;
+    update({ name: v });
+    patchIdentity({ name: v });
   };
   const leave = () => {
     patchIdentity({ personId: null });
@@ -85,7 +81,7 @@ function MySettings({ me, strips, online, onClose }: { me: Person; strips: Strip
         <div className="group">
           <div className="row">
             <span className="grow">Nom</span>
-            <input className="field wider" value={name} maxLength={30} aria-label="Nom"
+            <input className="field wider" value={name} maxLength={NAME_MAX} aria-label="Nom"
               onChange={(e) => setName(e.target.value)} onBlur={commitName}
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
           </div>

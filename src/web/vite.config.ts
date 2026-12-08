@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import fs from 'node:fs';
+import { DEV_SERVER_PORT } from '../shared/ports.ts';
 
 const root = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 
@@ -21,6 +22,6 @@ export default defineConfig({
     host: true,
     // Windows + another drive: native file events get lost; polling never misses an edit.
     watch: { usePolling: true, interval: 200 },
-    proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } },
+    proxy: { '/ws': { target: `ws://localhost:${DEV_SERVER_PORT}`, ws: true } },
   },
 });

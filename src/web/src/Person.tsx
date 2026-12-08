@@ -5,7 +5,7 @@ import { PALETTE } from '../../shared/colors.ts';
 import { movePerson, send, updatePerson } from './api.ts';
 import { toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, MicLevelRow, SelfMonitorRow, SwitchRow } from './Controls.tsx';
-import { stripOptions, type StripIndex } from './strips.ts';
+import { routeLabel, routeText, stripOptions, type StripIndex } from './strips.ts';
 import { EditableText, Icon, Menu, Mute, Select, fmtDb, initials, type IconName, type MenuItem } from './ui.tsx';
 
 export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'color'>; size?: number }) {
@@ -34,19 +34,21 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
 }) {
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState<DOMRect | null>(null);
+  const [renaming, setRenaming] = useState(false);
   // Dragged to another group (no reordering: groups are alphabetical); a strip can be dropped on it.
   const drag = useDraggable({ id: `p:${person.id}`, disabled: !canDrag });
   const drop = useDroppable({ id: `p:${person.id}` });
   const setNodeRef = (el: HTMLElement | null) => {
     drag.setNodeRef(el);
     drop.setNodeRef(el);
+    // Only keys pressed on the row itself start a keyboard drag, not a space typed in a field of the row.
+    drag.setActivatorNodeRef(el);
   };
   const { attributes, listeners, isDragging } = drag;
   const mic = person.mic ? strips.sources.get(person.mic) : undefined;
   const ear = person.ear ? strips.mixes.get(person.ear) : undefined;
   // Settings on the rows are the régie's tools. A participant sets everything in the panel at
   // the top; in the groups their row only shows them (and can be dragged).
-  const editable = regie;
   const update = (patch: Partial<Person>) => updatePerson(person.id, patch);
 
   // As on Discord, the régie mutes people, it does not take their strips away
@@ -54,6 +56,7 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
   const deaf = !!ear?.muted;
   const menuItems: MenuItem[] = [
     { label: open ? 'Masquer les réglages' : 'Afficher les réglages', icon: 'chevron', onClick: () => setOpen(!open) },
+    { label: 'Renommer…', icon: 'pencil', onClick: () => setRenaming(true) },
     { separator: true },
     ...(person.mic ? [{
       label: person.micMuted ? 'Rétablir le micro' : 'Couper le micro',
@@ -67,10 +70,16 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
     }] : []),
     { separator: true },
     { label: 'Sortir du groupe', icon: 'leave', onClick: () => movePerson(person.id, null) },
-    { swatches: { colors: PALETTE, onPick: (color) => update({ color }) } },
+    { swatches: { colors: PALETTE, current: person.color % PALETTE.length, onPick: (color) => update({ color }) } },
     { separator: true },
     { label: 'Supprimer', icon: 'trash', danger: true, onClick: () => send({ t: 'person.delete', id: person.id }) },
   ];
+
+  /** A right click (or the Menu key): my volume for this person, or for the régie the person's menu. */
+  const openContext = (x: number, y: number) => {
+    if (onContext) onContext(x, y);
+    else if (regie) setMenu(new DOMRect(x, y, 0, 0));
+  };
 
   return (
     <div
@@ -79,11 +88,16 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
       {...attributes}
       {...listeners}
       aria-roledescription={canDrag ? 'personne déplaçable' : 'personne'}
-      aria-label={person.name}
       onContextMenu={(e) => {
         e.preventDefault();
-        if (onContext) onContext(e.clientX, e.clientY);
-        else if (regie) setMenu(new DOMRect(e.clientX, e.clientY, 0, 0)); // the régie gets the person's menu
+        openContext(e.clientX, e.clientY);
+      }}
+      onKeyDown={(e) => {
+        // The keyboard's own way to a right click (Menu key, Shift+F10), at the row.
+        if (e.target !== e.currentTarget || !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        openContext(r.left + 48, r.top + r.height / 2);
       }}
     >
       {draggedBy && <span className="pill accent by">{draggedBy.name} déplace…</span>}
@@ -92,7 +106,7 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
         <div className="who">
           <div className="name">
             {regie ? (
-              <EditableText value={person.name} onCommit={(name) => update({ name })} />
+              <EditableText value={person.name} onCommit={(name) => update({ name })} editing={renaming} onEditingChange={setRenaming} />
             ) : (
               <span>{person.name}</span>
             )}
@@ -105,13 +119,13 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
             )}
           </div>
           <div className="meta">
-            <span title={mic ? `Micro : ${mic.label}` : 'Micro'} style={person.micMuted ? { color: 'var(--red)' } : undefined}>
+            <span className={person.micMuted ? 'off' : ''} title={routeText('mic', person.mic, mic)}>
               <Icon name="mic" size={12} />
-              {person.mic ? (mic ? mic.label : `${person.mic} introuvable`) : 'Aucun micro'}
+              <span className="trunc">{routeLabel('mic', person.mic, mic)}</span>
             </span>
-            <span title={ear ? `Écoute : ${ear.label}` : 'Écoute'} style={ear?.muted ? { color: 'var(--red)' } : undefined}>
+            <span className={ear?.muted ? 'off' : ''} title={routeText('ear', person.ear, ear)}>
               <Icon name="ear" size={12} />
-              {person.ear ? (ear ? ear.label : `${person.ear} introuvable`) : 'Aucune écoute'}
+              <span className="trunc">{routeLabel('ear', person.ear, ear)}</span>
             </span>
           </div>
         </div>
@@ -122,7 +136,7 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
               <Icon name="earOff" size={15} stroke={2} />
             </span>
           )}
-          {person.mic && (editable ? (
+          {person.mic && (regie ? (
             <Mute icon="mic" on={person.micMuted} label={person.micMuted ? 'Rétablir le micro' : 'Couper le micro'}
               onClick={() => toggleMic(person)} />
           ) : (
@@ -132,9 +146,9 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
               <Icon name={person.micMuted ? 'micOff' : 'mic'} size={15} stroke={2} />
             </span>
           ))}
-          {editable && (
-            <button type="button" className="iconbtn" aria-label="Réglages" aria-expanded={open} title="Réglages" onClick={() => setOpen(!open)}>
-              <Icon name="chevron" size={14} style={{ transform: open ? 'rotate(90deg)' : undefined, transition: 'transform .2s' }} />
+          {regie && (
+            <button type="button" className={`iconbtn disclosure${open ? ' open' : ''}`} aria-label="Réglages" aria-expanded={open} title="Réglages" onClick={() => setOpen(!open)}>
+              <Icon name="chevron" size={14} />
             </button>
           )}
           {regie && (
@@ -144,18 +158,16 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
           )}
         </div>
       </div>
-      {open && editable && (
+      {open && regie && (
         <div className="details" onPointerDown={(e) => e.stopPropagation()}>
-          {regie && (
-            <div className="assign">
-              <StripSelect kind="mic" regie={regie} value={person.mic} strips={strips} owner={person.id} onChange={(mic) => update({ mic })} />
-              <StripSelect kind="ear" regie={regie} value={person.ear} strips={strips} owner={person.id} onChange={(ear) => update({ ear })} />
-            </div>
-          )}
+          <div className="assign">
+            <StripSelect kind="mic" value={person.mic} strips={strips} owner={person.id} onChange={(mic) => update({ mic })} />
+            <StripSelect kind="ear" value={person.ear} strips={strips} owner={person.id} onChange={(ear) => update({ ear })} />
+          </div>
           {person.ear && person.mic && <SelfMonitorRow person={person} label="S’entendre" />}
-          {regie && person.mic && <MicLevelRow person={person} />}
+          {person.mic && <MicLevelRow person={person} />}
           {person.ear && ear && <EarVolumeRow ear={ear} online={online} label="Volume de l’écoute" />}
-          {regie && person.mic && <SwitchRow label="Parle à tous les groupes" on={person.broadcast} onChange={(broadcast) => update({ broadcast })} />}
+          {person.mic && <SwitchRow label="Parle à tous les groupes" on={person.broadcast} onChange={(broadcast) => update({ broadcast })} />}
           {!person.mic && !person.ear && <span className="label">Aucun micro ni écoute attribué.</span>}
         </div>
       )}
@@ -164,9 +176,9 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
   );
 }
 
-function StripSelect({ kind, value, strips, owner, onChange, regie }: {
+/** The régie's lists of a person's strips; the régie may take a strip from someone else. */
+function StripSelect({ kind, value, strips, owner, onChange }: {
   kind: 'mic' | 'ear';
-  regie: boolean;
   value: string | null;
   strips: StripIndex;
   owner: string;
@@ -175,9 +187,8 @@ function StripSelect({ kind, value, strips, owner, onChange, regie }: {
   return (
     <span className="pill">
       <Icon name={kind} size={12} />
-      {/* Only the régie may take a strip from someone else. */}
       <Select label={kind === 'mic' ? 'Micro' : 'Écoute'} value={value ?? ''} onChange={(v) => onChange(v || null)}
-        options={stripOptions({ kind, index: strips, self: owner, none: kind === 'mic' ? 'Aucun micro' : 'Aucune écoute', lockTaken: !regie })} />
+        options={stripOptions({ kind, index: strips, self: owner, none: kind === 'mic' ? 'Aucun micro' : 'Aucune écoute', lockTaken: false })} />
     </span>
   );
 }

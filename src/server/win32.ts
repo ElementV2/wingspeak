@@ -20,6 +20,17 @@ function openUser32() {
     SetWindowPos: { args: [FFIType.ptr, FFIType.ptr, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.u32], returns: FFIType.i32 },
     MonitorFromWindow: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.ptr },
     GetMonitorInfoW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    SetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+    CallWindowProcW: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i64 },
+    RegisterWindowMessageW: { args: [FFIType.ptr], returns: FFIType.u32 },
+    CreatePopupMenu: { args: [], returns: FFIType.ptr },
+    AppendMenuW: { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+    SetMenuDefaultItem: { args: [FFIType.ptr, FFIType.u32, FFIType.u32], returns: FFIType.i32 },
+    TrackPopupMenuEx: { args: [FFIType.ptr, FFIType.u32, FFIType.i32, FFIType.i32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    DestroyMenu: { args: [FFIType.ptr], returns: FFIType.i32 },
+    PostMessageW: { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i32 },
+    GetCursorPos: { args: [FFIType.ptr], returns: FFIType.i32 },
+    GetSystemMetrics: { args: [FFIType.i32], returns: FFIType.i32 },
   });
 }
 
@@ -99,12 +110,9 @@ export function centerWindow(hwnd: Pointer) {
 /** Brings the launcher window back (restored and in front) if it exists. */
 export function focusWindow(title: string): boolean {
   try {
-    const u = u32lib();
-    const hwnd = u.FindWindowW(null, ptr(wide(title)));
+    const hwnd = u32lib().FindWindowW(null, ptr(wide(title)));
     if (!hwnd) return false;
-    u.ShowWindow(hwnd, 5); // SW_SHOW: it may be hidden in the notification area
-    if (u.IsIconic(hwnd)) u.ShowWindow(hwnd, 9); // SW_RESTORE
-    u.SetForegroundWindow(hwnd);
+    showWindow(hwnd as Pointer, true); // it may be hidden in the notification area, or minimised
     return true;
   } catch {
     return false;
@@ -121,26 +129,7 @@ function openShell() {
   });
 }
 
-let ui: ReturnType<typeof openUi> | null = null;
-function openUi() {
-  return dlopen('user32.dll', {
-    SetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
-    CallWindowProcW: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i64 },
-    RegisterWindowMessageW: { args: [FFIType.ptr], returns: FFIType.u32 },
-    CreatePopupMenu: { args: [], returns: FFIType.ptr },
-    AppendMenuW: { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
-    SetMenuDefaultItem: { args: [FFIType.ptr, FFIType.u32, FFIType.u32], returns: FFIType.i32 },
-    TrackPopupMenuEx: { args: [FFIType.ptr, FFIType.u32, FFIType.i32, FFIType.i32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
-    DestroyMenu: { args: [FFIType.ptr], returns: FFIType.i32 },
-    PostMessageW: { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i32 },
-    GetCursorPos: { args: [FFIType.ptr], returns: FFIType.i32 },
-    GetSystemMetrics: { args: [FFIType.i32], returns: FFIType.i32 },
-    ShowWindow: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
-    SetForegroundWindow: { args: [FFIType.ptr], returns: FFIType.i32 },
-    LoadImageW: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32, FFIType.i32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
-  });
-}
-const uiLib = () => (ui ??= openUi()).symbols;
+const uiLib = u32lib;
 
 export const WM_CLOSE = 0x0010;
 export const WM_SYSCOMMAND = 0x0112;
@@ -264,13 +253,18 @@ export function popupMenu(hwnd: Pointer, items: ({ id: number; text: string; def
 }
 
 /** No resizing border, no maximise box: the window keeps its size. */
+// SetWindowLongPtrW again, typed for a style (a number) rather than a window procedure (a pointer).
+let styles: ReturnType<typeof openStyles> | null = null;
+function openStyles() {
+  return dlopen('user32.dll', {
+    GetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i64 },
+    SetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32, FFIType.i64], returns: FFIType.i64 },
+  });
+}
+
 export function lockWindowSize(hwnd: Pointer) {
   try {
-    const lib = dlopen('user32.dll', {
-      GetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i64 },
-      SetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32, FFIType.i64], returns: FFIType.i64 },
-      SetWindowPos: { args: [FFIType.ptr, FFIType.ptr, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.u32], returns: FFIType.i32 },
-    }).symbols;
+    const lib = { ...(styles ??= openStyles()).symbols, SetWindowPos: u32lib().SetWindowPos };
     const style = BigInt(lib.GetWindowLongPtrW(hwnd, -16)); // GWL_STYLE
     const locked = style & ~(0x00010000n | 0x00040000n); // WS_MAXIMIZEBOX | WS_THICKFRAME
     lib.SetWindowLongPtrW(hwnd, -16, locked);

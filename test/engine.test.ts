@@ -16,7 +16,7 @@ const regie = { role: 'regie' as const, personId: null };
 async function setup() {
   const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
   const engine = new Engine(store, {
-    state() {}, console() {}, log() {}, scan() {}, toast() {}, quit() {},
+    state() {}, console() {}, log() {}, scan() {}, toast() {},
   });
   await wait(700); // simulator online and ready
   return { store, engine, sim: engine.driver as SimDriver };
@@ -40,7 +40,7 @@ test('rooms drive the sends, desk changes are put back', async () => {
 
   // C joins the plateau
   const c = Object.values(store.data.persons).find((p) => p.name === 'C')!;
-  engine.handle({ t: 'person.move', id: c.id, roomId: plateau!.id, index: 0 }, regie);
+  engine.handle({ t: 'person.move', id: c.id, roomId: plateau!.id }, regie);
   await wait(20);
   expect(on('ch:3', 'bus:1')).toBe(true);
   expect(on('ch:1', 'bus:3')).toBe(true);
@@ -72,7 +72,7 @@ test('participants only change themselves', async () => {
   const actor = { role: 'participant' as const, personId: me!.id };
   engine.handle({ t: 'person.update', id: me!.id, patch: { micMuted: true } }, actor);
   expect(store.data.persons[me!.id]!.micMuted).toBe(true);
-  engine.handle({ t: 'person.move', id: me!.id, roomId: store.data.rooms[0]!.id, index: 0 }, actor);
+  engine.handle({ t: 'person.move', id: me!.id, roomId: store.data.rooms[0]!.id }, actor);
   expect(store.data.rooms[0]!.members).toContain(me!.id);
   expect(() => engine.handle({ t: 'person.update', id: other!.id, patch: { micMuted: true } }, actor)).toThrow(PermissionError);
   // Their own strips: a free one is fine, someone else's is not.
@@ -278,14 +278,14 @@ test('"Parle à tous": every ear in every group, except where cut', async () => 
   for (const ear of ['bus:2', 'bus:3', 'bus:4', 'bus:5']) expect(on('ch:1', ear)).toBe(true);
 
   // Leaving a group changes nothing for a broadcaster; turning it off brings back the group rule.
-  engine.handle({ t: 'person.move', id: real.id, roomId: null, index: 0 }, regie);
+  engine.handle({ t: 'person.move', id: real.id, roomId: null }, regie);
   await wait(20);
   expect(on('ch:1', 'bus:2')).toBe(true);
   expect(on('ch:4', 'bus:1')).toBe(false); // "Hors groupe" is not a group: its people do not hear each other
   expect(on('ch:5', 'bus:1')).toBe(false); // nor their former group
 
   // Back in the group and no longer talking to all: the group rule only.
-  engine.handle({ t: 'person.move', id: real.id, roomId: salle!.id, index: 0 }, regie);
+  engine.handle({ t: 'person.move', id: real.id, roomId: salle!.id }, regie);
   engine.handle({ t: 'person.update', id: real.id, patch: { broadcast: false } }, regie);
   await wait(20);
   expect(on('ch:1', 'bus:5')).toBe(true);
@@ -295,5 +295,42 @@ test('"Parle à tous": every ear in every group, except where cut', async () => 
   expect(() => engine.handle({ t: 'person.update', id: seul.id, patch: { broadcast: true } }, { role: 'participant', personId: seul.id }))
     .toThrow(PermissionError);
   void prod;
+  engine.shutdown();
+});
+
+test('opening the mic while deaf opens it, even if it was muted before the deafen', async () => {
+  const { engine, sim, store } = await setup();
+  engine.handle({ t: 'person.create', name: 'A', mic: 'ch:1', ear: 'bus:1' }, regie);
+  const a = Object.values(store.data.persons)[0]!;
+  engine.handle({ t: 'person.update', id: a.id, patch: { micMuted: true } }, regie);
+  engine.handle({ t: 'mix.mute', id: 'bus:1', muted: true }, regie); // deafen: mic was already muted
+  engine.handle({ t: 'person.update', id: a.id, patch: { micMuted: false } }, regie);
+  expect(sim.mix('bus:1')!.muted).toBe(false);
+  expect(store.data.persons[a.id]!.micMuted).toBe(false);
+  engine.shutdown();
+});
+
+test('bad requests change nothing', async () => {
+  const { engine, store } = await setup();
+  const before = Object.keys(store.data.persons).length;
+  // A group deleted in the meantime: no half-created person left behind.
+  expect(() => engine.handle({ t: 'person.create', name: 'X', mic: 'ch:3', roomId: 'nope' }, regie)).toThrow();
+  expect(Object.keys(store.data.persons).length).toBe(before);
+  // A mic that is not on the console, a bus as a mic.
+  expect(() => engine.handle({ t: 'person.create', name: 'Y', mic: 'ch:999' }, regie)).toThrow();
+  expect(() => engine.handle({ t: 'person.create', name: 'Z', mic: 'bus:1' }, regie)).toThrow();
+  // Settings of the wrong type or unknown are dropped, the rest applies.
+  engine.handle({ t: 'settings.update', patch: { ip: null, consoleKind: 'nope', junk: 1, enforce: false } as never }, regie);
+  expect(store.data.settings.ip).toBe('');
+  expect(store.data.settings.consoleKind).toBe('sim');
+  expect('junk' in store.data.settings).toBe(false);
+  expect(store.data.settings.enforce).toBe(false);
+  // A patch cannot rename the id, nor smuggle a field.
+  engine.handle({ t: 'person.create', name: 'P', mic: 'ch:4' }, regie);
+  const p = Object.values(store.data.persons).find((x) => x.name === 'P')!;
+  engine.handle({ t: 'person.update', id: p.id, patch: { micMuted: 'oui', color: 3 } as never }, regie);
+  expect(store.data.persons[p.id]!.micMuted).toBe(false);
+  expect(store.data.persons[p.id]!.color).toBe(3);
+  expect(() => engine.handle({ t: 'person.update', id: p.id, patch: { id: 'x' } as never }, regie)).toThrow();
   engine.shutdown();
 });

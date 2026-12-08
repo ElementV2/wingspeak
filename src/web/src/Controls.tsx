@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { MIN_DB, type Person, type Strip } from '../../shared/types.ts';
 import { updatePerson } from './api.ts';
 import { setEarMuted, setEarVolume, setSelfMonitor, toggleEar } from './audio.ts';
@@ -8,7 +8,7 @@ import { DbSlider, Mute, Toggle, fmtDb } from './ui.tsx';
 // régie's settings of a person). Every line has the same columns, so they all line up:
 //   label · slider · value · end slot (a switch or a mute, same width)
 
-export interface Level {
+interface Level {
   value: number | null | undefined;
   onChange: (db: number, final: boolean) => void;
   /** Can be cut: cut, the slider sits at −∞ and reads « Coupé »; moving it turns it back on (onChange does). */
@@ -58,13 +58,19 @@ export function SelfMonitorRow({ person, label = 'M’entendre' }: { person: Per
 
 /** The bus feeding their headphones: volume and cut (the cut follows the deafen rules). */
 export function EarVolumeRow({ ear, online, label = 'Volume du casque' }: { ear: Strip | undefined; online: boolean; label?: string }) {
+  // Moving the slider of a cut ear gives it back: asked once per drag, not with every move.
+  const unmuting = useRef(false);
+  if (!ear?.muted) unmuting.current = false;
   return (
     <CtlRow label={label}
       level={{
         value: ear?.faderDb, on: !ear?.muted, disabled: !ear || !online || ear.faderDb === null,
         onChange: (db) => {
           if (!ear) return;
-          if (ear.muted) setEarMuted(ear, false); // the deafen rules give the mic back as it was
+          if (ear.muted && !unmuting.current) {
+            unmuting.current = true;
+            setEarMuted(ear, false); // the deafen rules give the mic back as it was
+          }
           setEarVolume(ear, db);
         },
       }}

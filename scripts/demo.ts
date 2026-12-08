@@ -58,13 +58,13 @@ for (const [k, g] of layout.entries()) {
   if (!room) throw new Error(`Groupe ${g.name} non créé`);
   await step({ t: 'room.update', id: room.id, patch: { name: g.name, color: g.color } });
   await step({ t: 'room.move', id: room.id, index: k });
-  for (const [i, who] of g.people.entries()) {
+  for (const who of g.people) {
     const p = byName(who);
     if (!p) {
       console.warn(`  (personne « ${who} » absente)`);
       continue;
     }
-    await step({ t: 'person.move', id: p.id, roomId: room.id, index: i });
+    await step({ t: 'person.move', id: p.id, roomId: room.id });
     await step({ t: 'person.update', id: p.id, patch: { micMuted: false, broadcast: false } });
   }
 }
