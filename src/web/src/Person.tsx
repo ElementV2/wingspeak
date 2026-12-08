@@ -61,6 +61,8 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
   // Cutting someone's ear (deafen) also cuts their mic; giving it back gives both back.
   const deaf = !!ear?.muted;
   const menuItems: MenuItem[] = [
+    { label: open ? 'Masquer les réglages' : 'Afficher les réglages', icon: 'chevron', onClick: () => setOpen(!open) },
+    { separator: true },
     ...(person.mic ? [{
       label: person.micMuted ? 'Rétablir le micro' : 'Couper le micro',
       icon: (person.micMuted ? 'mic' : 'micOff') as IconName,
@@ -75,7 +77,6 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
       },
     }] : []),
     { separator: true },
-    { label: open ? 'Masquer les réglages' : 'Afficher les réglages', icon: 'chevron', onClick: () => setOpen(!open) },
     { label: 'Sortir du groupe', icon: 'person', onClick: () => send({ t: 'person.move', id: person.id, roomId: null, index: 1e9 }) },
     { swatches: { colors: PALETTE, onPick: (color) => update({ color }) } },
     { separator: true },
