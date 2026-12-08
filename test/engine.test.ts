@@ -8,7 +8,7 @@ import { SimDriver } from '../src/server/drivers/sim.ts';
 import { compareVersions, plainNotes } from '../src/server/updater.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wingspeak-test-'));
-afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const regie = { role: 'regie' as const, personId: null };
@@ -387,3 +387,22 @@ test('pre-fader asks first when an X32 pair would change a bus nobody uses', asy
   expect(engine.handle({ t: 'console.prepare' }, regie)).toBeUndefined();
   engine.shutdown();
 });
+
+test.if(process.platform === 'win32')('the installer is started even while the antivirus still holds it a moment', async () => {
+  const { launchInstaller } = await import('../src/server/updater.ts');
+  const exe = path.join(dir, 'Setup-test.exe');
+  fs.copyFileSync(path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'whoami.exe'), exe);
+  // Held open for writing, as a scanner does right after the download.
+  const fd = fs.openSync(exe, 'r+');
+  setTimeout(() => fs.closeSync(fd), 1200);
+  const t0 = Date.now();
+  await launchInstaller(exe, [], 20, 200);
+  const waited = Date.now() - t0;
+  expect(waited).toBeGreaterThan(900); // it really was locked, and waited for it
+  expect(waited).toBeLessThan(6000);
+  // A file that is not there is an error at once, not 20 tries.
+  const t1 = Date.now();
+  await expect(launchInstaller(path.join(dir, 'missing.exe'), [], 20, 200)).rejects.toThrow();
+  expect(Date.now() - t1).toBeLessThan(1000);
+  await wait(500); // whoami has finished: the folder can go
+}, 15000);

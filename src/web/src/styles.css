@@ -639,6 +639,8 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 
 /* ───────────── person rows ───────────── */
 
+/* Someone being carried: the lists hold still under the finger. */
+body.dragging .rooms-area, body.dragging .strips { overflow: hidden; }
 /* Fingers scroll the page over people and strips; a hold picks them up (the drag sensor waits). */
 .person { position: relative; touch-action: manipulation; outline: none; }
 /* Highlights are inset rounded shapes inside the panel, like a macOS selection. */

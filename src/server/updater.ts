@@ -44,6 +44,30 @@ export function plainNotes(md: string): string {
     .trim();
 }
 
+/**
+ * Starts the downloaded installer. A file just written is often locked a moment by the antivirus
+ * scanning it (EBUSY, EPERM, EACCES): tried again for a while rather than failing the update.
+ */
+export async function launchInstaller(file: string, args: string[], tries = 30, waitMs = 500): Promise<void> {
+  for (let k = 1; ; k++) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(file, args, { detached: true, stdio: 'ignore' });
+        child.once('error', reject);
+        child.once('spawn', () => {
+          child.unref();
+          resolve();
+        });
+      });
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? '';
+      if (k >= tries || !['EBUSY', 'EPERM', 'EACCES', 'ETXTBSY'].includes(code)) throw e;
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
 function updateFolder() {
   return path.join(os.tmpdir(), 'WingSpeak-Update');
 }
@@ -178,12 +202,12 @@ export class Updater {
       if (asset.size && done !== asset.size) throw new Error('le fichier reçu est incomplet');
       if (asset.sha256 && hasher.digest('hex') !== asset.sha256) throw new Error('le fichier reçu ne correspond pas à celui qui a été publié');
       this.set({ stage: 'installing', progress: 1 });
-      const child = spawn(file, ['/SILENT', '/NORESTART', `/RELAUNCH=${EXE}`], { detached: true, stdio: 'ignore' });
-      child.unref();
+      await launchInstaller(file, ['/SILENT', '/NORESTART', `/RELAUNCH=${EXE}`]);
       this.onInstalling();
     } catch (e) {
       const why = stalled.signal.aborted ? 'le téléchargement ne progresse plus' : e instanceof Error ? e.message : String(e);
-      this.set({ stage: 'error', error: `La mise à jour a échoué : ${why}` });
+      // Still available: the error is shown next to the button, which tries again.
+      this.set({ stage: 'available', progress: 0, error: `La mise à jour a échoué : ${why}` });
       fs.rmSync(file, { force: true });
     } finally {
       clearTimeout(idle);

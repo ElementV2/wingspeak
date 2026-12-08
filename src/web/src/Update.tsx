@@ -33,16 +33,20 @@ export function UpdateBanner() {
   }
   if (u.stage !== 'available' || !u.latest || u.latest === u.skipped || u.latest === later) return null;
   return (
-    <div className="banner blue" role="status">
-      <Icon name="download" size={15} style={{ color: 'var(--accent)', flex: 'none' }} />
+    <div className={`banner ${u.error ? 'red' : 'blue'}`} role="status">
+      <Icon name="download" size={15} style={{ color: u.error ? 'var(--red-text)' : 'var(--accent)', flex: 'none' }} />
       <span className="text">
-        <b>WingSpeak {u.latest}</b> est disponible <span className="secondary">(vous avez la {u.current})</span>
+        {u.error ? (
+          <>{u.error}. <span className="secondary">WingSpeak {u.latest} reste disponible.</span></>
+        ) : (
+          <><b>WingSpeak {u.latest}</b> est disponible <span className="secondary">(vous avez la {u.current})</span></>
+        )}
       </span>
       <span className="banner-actions">
         <button type="button" className="btn small ghost" onClick={() => send({ t: 'update.skip' })}>Ignorer cette version</button>
         <button type="button" className="btn small" onClick={() => setLater(u.latest)}>Plus tard</button>
         {u.canInstall ? (
-          <button type="button" className="btn small primary" onClick={() => send({ t: 'update.install' })}>Mettre à jour</button>
+          <button type="button" className="btn small primary" onClick={() => send({ t: 'update.install' })}>{u.error ? 'Réessayer' : 'Mettre à jour'}</button>
         ) : u.page ? (
           <a className="btn small primary" href={u.page} target="_blank" rel="noreferrer">Voir la version</a>
         ) : null}
@@ -62,6 +66,8 @@ export function UpdatePanel({ settings }: { settings: Settings }) {
     installing: 'Installation…',
     error: u.error ?? 'La recherche a échoué',
   }[u.stage];
+  // An install that failed: the update stays offered, the reason in red next to "Réessayer".
+  const failed = u?.stage === 'error' || (u?.stage === 'available' && !!u.error);
   return (
     <>
       <div className="group">
@@ -71,11 +77,12 @@ export function UpdatePanel({ settings }: { settings: Settings }) {
         </div>
         <div className="row tall">
           <div className="stack grow">
-            <span style={u?.stage === 'error' ? { color: 'var(--red)' } : undefined}>{status}</span>
+            <span className={failed ? 'error-text' : undefined}>{u?.stage === 'available' && u.error ? u.error : status}</span>
+            {u?.stage === 'available' && u.error && <span className="hint">WingSpeak {u.latest} reste disponible.</span>}
             {u?.checkedAt && <span className="hint">Dernière vérification : {fmtDateTime.format(u.checkedAt)}</span>}
           </div>
           {u?.stage === 'available' && u.canInstall ? (
-            <button type="button" className="btn primary" onClick={() => send({ t: 'update.install' })}>Mettre à jour</button>
+            <button type="button" className="btn primary" onClick={() => send({ t: 'update.install' })}>{u.error ? 'Réessayer' : 'Mettre à jour'}</button>
           ) : (
             <button type="button" className="btn" disabled={u?.stage === 'checking' || u?.stage === 'downloading' || u?.stage === 'installing'}
               onClick={() => send({ t: 'update.check' })}>Rechercher</button>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
@@ -166,7 +166,21 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
     return closestCorners(args);
   };
 
-  const canDrag = (pid: string) => regie || pid === meId;
+  // Only the régie moves people around; a participant joins a group with "Rejoindre le groupe".
+  const canDrag = (_pid: string) => regie;
+
+  // While someone is carried on a phone, the finger moves them, not the page (the drag's own
+  // scrolling near the edges still works: it scrolls by script).
+  useEffect(() => {
+    if (!active) return;
+    const hold = (e: TouchEvent) => e.preventDefault();
+    document.body.classList.add('dragging');
+    document.addEventListener('touchmove', hold, { passive: false });
+    return () => {
+      document.body.classList.remove('dragging');
+      document.removeEventListener('touchmove', hold);
+    };
+  }, [active]);
 
   const onDragStart = (e: DragStartEvent) => {
     const id = String(e.active.id);
@@ -383,6 +397,8 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
         {canJoin && (
           <div className="join-row" role="button" tabIndex={0} aria-label={room ? `Rejoindre ${room.name}` : 'Sortir de mon groupe'}
             title="Double-cliquez pour y aller" onDoubleClick={join}
+            // A finger: one tap (a double tap is not reliable on phones).
+            onClick={() => matchMedia('(pointer: coarse)').matches && join()}
             onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), join())}>
             <Icon name={room ? 'plus' : 'leave'} size={14} />
             {room ? 'Rejoindre le groupe' : 'Sortir de mon groupe'}
@@ -390,7 +406,9 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
         )}
         {!members.length && !canJoin && (
           <div className="empty">
-            {room ? 'Groupe vide : glissez des personnes ici, elles s’entendront entre elles.' : 'Personne n’attend ici. Hors groupe, on n’entend personne.'}
+            {room
+              ? regie ? 'Groupe vide : glissez des personnes ici, elles s’entendront entre elles.' : 'Groupe vide.'
+              : 'Personne n’attend ici. Hors groupe, on n’entend personne.'}
           </div>
         )}
       </div>
