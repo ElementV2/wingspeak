@@ -146,7 +146,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
           {person.mic && (
             <div className="dslider">
               <div className="drow">
-                <span className="label grow">Niveau de son micro chez les autres</span>
+                <span className="label grow" title="Le niveau de ce micro dans les écoutes des autres">Niveau du micro</span>
                 <span className="value">{fmtDb(person.micDb)}</span>
                 {person.ear && <span className="mute-spacer" />}
               </div>
@@ -157,7 +157,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
           {person.ear && ear && (
             <div className="dslider">
               <div className="drow">
-                <span className="label grow">Volume de son écoute</span>
+                <span className="label grow" title="Le volume du bus de cette écoute">Volume de l’écoute</span>
                 <span className="value">{fmtDb(ear.faderDb)}</span>
                 <Mute on={ear.muted} label={ear.muted ? 'Rétablir l’écoute' : 'Couper l’écoute'} disabled={!online}
                   onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />

@@ -547,6 +547,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .person .drow.top .label { line-height: 18px; width: 52px; flex: none; }
 .person .drow .value { min-width: 0; }
 .person .dslider { display: flex; flex-direction: column; gap: 6px; }
+/* In a column, flex: 1 would squash the slider to 0 px and draw it outside its row. */
+.person .dslider .slider { flex: none; width: 100%; }
 .person .dslider + .dslider { margin-top: 4px; }
 .person .mute-spacer { width: 30px; flex: none; }
 .person-dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 10px; font-weight: 600; flex: none; }
