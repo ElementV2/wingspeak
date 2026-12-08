@@ -132,6 +132,9 @@
 * { box-sizing: border-box; }
 
 html, body, #root { height: 100%; margin: 0; }
+/* Phones: the visible height (address bar excluded), and the page itself never bounces or zooms out. */
+@supports (height: 100dvh) { html, body, #root { height: 100dvh; } }
+html, body { overscroll-behavior: none; }
 
 body {
   background: var(--window);
@@ -208,7 +211,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 
 /* ───────────── layout ───────────── */
 
-.app { display: grid; grid-template-rows: var(--bar) minmax(0, 1fr); height: 100%; }
+/* One column as wide as the window, whatever the content wants (else a long line widens the page). */
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); height: 100%; }
 
 .titlebar {
   display: flex;
@@ -248,8 +252,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   gap: var(--gap);
 }
 
-.head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
-.head-actions { display: flex; align-items: center; gap: 8px; }
+.head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+/* Not enough room beside the title: the buttons go under it, on the right. */
+.head-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
 
 /* Section headers sit 4px in from their panel, like macOS grouped forms. */
 .section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -273,7 +278,19 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   background: var(--group);
   border: 1px solid var(--group-border);
   border-radius: var(--r-group);
+  container: panel / inline-size;
 }
+/* A panel too narrow for "label · wide control" on one line (a phone): the label above, the list or
+   field under it, as wide as the panel. */
+@container panel (max-width: 420px) {
+  .row:has(> :is(.select.boxed, .field.wide, .field.wider, .row-end, .segmented)) { flex-wrap: wrap; row-gap: 6px; }
+  .row > :is(.select.boxed, .field.wide, .field.wider, .row-end, .segmented) { flex: 1 1 100%; width: auto; }
+  .row > .segmented button { flex: 1 1 0; }
+  /* A value beside its label wraps rather than running over it. */
+  .row > span.grow + .secondary { text-align: right; }
+}
+/* A row's label never gets narrower than its longest word (the value beside it wraps instead). */
+.row > span.grow { min-width: min-content; }
 
 .row { position: relative; display: flex; align-items: center; gap: 10px; min-height: var(--h-row); padding: 6px var(--inset); }
 .row.tall, .row:has(> .stack) { padding-top: 10px; padding-bottom: 10px; }
@@ -529,6 +546,9 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 /* Small: 24 px tall in all, like the small buttons next to it. */
 .segmented.small { padding: 1px; }
 .segmented.small button { height: 20px; padding: 0 10px; font-size: 12px; }
+.segmented button { flex: none; white-space: nowrap; }
+/* A sheet's tabs never get wider than the sheet: on a phone they scroll sideways, inside themselves. */
+.sheet-head .segmented { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 
 /* ───────────── sidebar strips ───────────── */
 
@@ -548,7 +568,7 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
   min-height: var(--h-control);
   padding: 0 8px;
   border-radius: var(--r-control);
-  touch-action: none;
+  touch-action: manipulation;
 }
 /* A strip's tag, the same in the list and on the card being dragged: colour bar and label. */
 .bar { width: 3px; height: 16px; border-radius: 2px; background: var(--tertiary); flex: none; }
@@ -565,7 +585,8 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 
 .board {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  /* As many columns as fit, the groups sharing the whole width (no empty column on a wide screen). */
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: var(--pad);
   align-items: start;
 }
@@ -618,7 +639,8 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 
 /* ───────────── person rows ───────────── */
 
-.person { position: relative; touch-action: none; outline: none; }
+/* Fingers scroll the page over people and strips; a hold picks them up (the drag sensor waits). */
+.person { position: relative; touch-action: manipulation; outline: none; }
 /* Highlights are inset rounded shapes inside the panel, like a macOS selection. */
 .person::before {
   content: '';
@@ -726,7 +748,7 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 /* ───────────── sound controls: one line per level, the same everywhere ─────────────
    label · slider · value · end slot (a switch or a mute, always 38 px, so the values line up). */
 
-.ctl { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: var(--h-control); }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1; min-width: 0; min-height: var(--h-control); container-type: inline-size; }
 .ctl-label { width: 132px; flex: none; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctl-label.grow { width: auto; flex: 1; }
 .row > .ctl .ctl-label { color: var(--text); }
@@ -734,6 +756,11 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 .ctl-end .mute { width: 38px; }
 .person .details .ctl-label { width: 120px; }
 .person .details .ctl-label.grow { width: auto; }
+/* Too narrow for label · slider · value · end on one line (a phone, a narrow column): the label goes
+   above, the slider keeps the whole width under it. */
+@container (max-width: 330px) {
+  .ctl-label, .person .details .ctl-label { width: 100%; }
+}
 
 /* Right click on someone (or oneself): their volume in my headphones. Every line starts at the
    menus' inset (panel padding 5 + 10). */
@@ -798,6 +825,8 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
   inset: 0;
   background: rgba(0, 0, 0, 0.4);
   display: grid;
+  /* As big as the screen whatever the sheet holds: a sheet is never wider than the window. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   z-index: 50;
   animation: fade 0.15s ease-out;
@@ -814,7 +843,7 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
   border-radius: var(--r-sheet);
   box-shadow: var(--shadow);
   animation: pop 0.2s cubic-bezier(0.3, 0.8, 0.4, 1);
-  overflow: hidden;
+  overflow: clip;
   outline: none;
 }
 .sheet:focus-visible { box-shadow: var(--shadow); }
@@ -829,7 +858,7 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 .sheet-body > .message { color: var(--secondary); text-align: center; line-height: 1.5; margin: 0; }
 /* A sheet's explanation, above its panel. */
 .sheet-text { margin: 0 var(--inset); line-height: 1.5; }
-.sheet-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px var(--gap); border-top: 1px solid var(--separator); }
+.sheet-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px var(--gap); border-top: 1px solid var(--separator); }
 .sheet-foot .spacer { flex: 1; }
 
 .menu {
@@ -920,7 +949,7 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 
 /* ───────────── launcher window (macOS-style preferences) ───────────── */
 
-.launcher { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.launcher { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 
 .prefs-toolbar {
   display: flex;
@@ -996,6 +1025,19 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
   .body:not(.solo) { grid-template-columns: 260px minmax(0, 1fr); }
 }
 
+@media (max-width: 560px) {
+  /* Sheets use the screen: a small margin, the tabbed ones its whole height. */
+  .scrim { padding: 10px; }
+  .sheet.fixed { height: 100%; }
+  .sheet-body { padding: 12px var(--gap) var(--gap); }
+  /* Footer buttons share the line, then stack, all as wide. */
+  .sheet-foot .btn { flex: 1 1 auto; }
+  .sheet-foot .spacer { display: none; }
+  /* Five tabs or more: all of them in sight, on a grid of three, rather than some hidden sideways. */
+  .sheet-head .segmented:has(> :nth-child(5)) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; overflow: visible; }
+  .sheet-head .segmented:has(> :nth-child(5)) button { padding: 0 4px; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+}
+
 @media (max-width: 760px) {
   .body:not(.solo) { grid-template-columns: minmax(0, 1fr); }
   .sidebar { display: none; }
@@ -1006,6 +1048,19 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
   .me-bar { flex-wrap: wrap; }
   .me-bar .who { flex: 1; }
   .me-bar .routes { order: 3; flex-basis: 100%; justify-content: flex-start; }
+}
+
+@media (max-width: 560px) {
+  /* My bar on a phone: my name in full, my strips under it, then my four buttons across the width. */
+  .me-bar { gap: 10px 12px; padding: 12px; }
+  .me-bar .actions { order: 4; flex-basis: 100%; }
+  .me-bar .actions > * { flex: 1 1 0; width: auto; }
+}
+
+@media (max-width: 480px) {
+  /* Under the title, the actions share the whole width. */
+  .section-head .head-actions { flex-basis: 100%; }
+  .section-head .head-actions .btn { flex: 1 1 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

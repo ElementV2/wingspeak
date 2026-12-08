@@ -92,6 +92,13 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
         e.preventDefault();
         openContext(e.clientX, e.clientY);
       }}
+      onClick={(e) => {
+        // A finger has no right click (iPhones don't even send one on a long press): a tap on someone
+        // opens my volume for them. Not on the row's own buttons, not for the régie (its menu is "…").
+        if (regie || !onContext || !matchMedia('(pointer: coarse)').matches) return;
+        if ((e.target as Element).closest('button, input, [role=slider], [role=switch]')) return;
+        openContext(e.clientX, e.clientY);
+      }}
       onKeyDown={(e) => {
         // The keyboard's own way to a right click (Menu key, Shift+F10), at the row.
         if (e.target !== e.currentTarget || !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
