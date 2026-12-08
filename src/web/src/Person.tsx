@@ -47,7 +47,9 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
   });
   const mic = person.mic ? strips.sources.get(person.mic) : undefined;
   const ear = person.ear ? strips.mixes.get(person.ear) : undefined;
-  const editable = regie || me;
+  // Settings on the rows are the régie's tools. A participant sets everything in the panel at
+  // the top; in the groups their row only shows them (and can be dragged).
+  const editable = regie;
   const update = (patch: Partial<Person>) => send({ t: 'person.update', id: person.id, patch });
 
   const menuItems: MenuItem[] = [
@@ -121,7 +123,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
       </div>
       {open && editable && (
         <div className="details" onPointerDown={(e) => e.stopPropagation()}>
-          {(regie || me) && (
+          {regie && (
             <div className="assign">
               <StripSelect kind="mic" regie={regie} value={person.mic} strips={strips} owner={person.id} onChange={(mic) => update({ mic })} />
               <StripSelect kind="ear" regie={regie} value={person.ear} strips={strips} owner={person.id} onChange={(ear) => update({ ear })} />

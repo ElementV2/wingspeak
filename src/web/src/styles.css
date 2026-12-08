@@ -597,8 +597,12 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .io-name { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .io-name.muted { font-size: 15px; color: var(--tertiary); font-weight: 500; }
 .io-sub { color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.io-ctrl { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 10px; min-height: 46px; }
+.io-ctrl { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 12px; min-height: 48px; }
 .io-hears { color: var(--tertiary); font-size: 12px; line-height: 1.4; margin-top: 4px; }
+/* One setting per line, same height in both cards so their bottom controls line up. */
+.io-setting { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--separator); }
+.io-setting .label { color: var(--secondary); white-space: nowrap; }
+.io-setting .value { min-width: 56px; }
 
 /* ───────────── banners ───────────── */
 

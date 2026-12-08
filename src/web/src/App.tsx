@@ -12,7 +12,7 @@ import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
-import { Icon, Menu, Mute, Sheet, Slider, fmtDb, initials, type MenuItem } from './ui.tsx';
+import { Icon, Menu, Mute, Sheet, Slider, Toggle, fmtDb, initials, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
 
@@ -549,6 +549,14 @@ function MePanel({ me, state, strips, online, onJoin, hearing }: {
             </div>
           )}
           {me.mic && (
+            <div className="io-setting">
+              <span className="label">Niveau chez les autres</span>
+              <Slider label="Niveau de mon micro chez les autres" value={me.micDb} min={-60} max={10} format={fmtDb}
+                onChange={(micDb, final) => final && update({ micDb })} />
+              <span className="value">{fmtDb(me.micDb)}</span>
+            </div>
+          )}
+          {me.mic && (
             <div className="io-ctrl">
               <Mute big icon="mic" on={me.micMuted} label={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'}
                 onClick={() => update({ micMuted: !me.micMuted })} />
@@ -570,6 +578,12 @@ function MePanel({ me, state, strips, online, onJoin, hearing }: {
           {ear && (
             <div className="io-hears">
               {others.length ? `Vous entendez ${listText([...others, ...(selfHeard ? ['vous-même'] : [])])}` : selfHeard ? 'Vous n’entendez que vous-même' : 'Vous n’entendez personne pour l’instant'}
+            </div>
+          )}
+          {ear && (
+            <div className="io-setting">
+              <span className="label grow">M’entendre moi-même</span>
+              <Toggle label="M’entendre moi-même" on={me.hearSelf} disabled={!me.mic} onChange={(hearSelf) => update({ hearSelf })} />
             </div>
           )}
           {ear && (
