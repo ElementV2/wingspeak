@@ -4,8 +4,8 @@ import { patchIdentity, updatePerson } from './api.ts';
 import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, SelfMonitorRow } from './Controls.tsx';
 import { Avatar } from './Person.tsx';
-import { StripOptions, type StripIndex } from './strips.tsx';
-import { DbSlider, Icon, Popover, Sheet, fmtDb } from './ui.tsx';
+import { stripOptions, type StripIndex } from './strips.ts';
+import { DbSlider, Icon, Popover, Select, Sheet, fmtDb } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
 // two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
@@ -87,22 +87,20 @@ function MySettings({ me, strips, online, onClose }: { me: Person; strips: Strip
           </div>
           <div className="row">
             <span className="grow">Mon micro</span>
-            <select className="select boxed wider" value={me.mic ?? ''} aria-label="Mon micro" onChange={(e) => update({ mic: e.target.value || null })}>
-              <StripOptions kind="mic" index={strips} self={me.id} none="Aucun" lockTaken />
-            </select>
+            <Select className="boxed wider" value={me.mic ?? ''} label="Mon micro" onChange={(v) => update({ mic: v || null })}
+              options={stripOptions({ kind: 'mic', index: strips, self: me.id, none: 'Aucun', lockTaken: true })} />
           </div>
           <div className="row">
             <span className="grow">Mon écoute</span>
-            <select className="select boxed wider" value={me.ear ?? ''} aria-label="Mon écoute" onChange={(e) => update({ ear: e.target.value || null })}>
-              <StripOptions kind="ear" index={strips} self={me.id} none="Aucune" lockTaken />
-            </select>
+            <Select className="boxed wider" value={me.ear ?? ''} label="Mon écoute" onChange={(v) => update({ ear: v || null })}
+              options={stripOptions({ kind: 'ear', index: strips, self: me.id, none: 'Aucune', lockTaken: true })} />
           </div>
         </div>
       </section>
 
       <section className="section">
         <div className="section-title">Niveaux</div>
-        <div className="group levels">
+        <div className="group">
           <div className="row"><SelfMonitorRow person={me} /></div>
           <div className="row"><EarVolumeRow ear={ear} online={online} /></div>
         </div>
@@ -135,7 +133,7 @@ function VolumePopover({ person, sub, label, on, db, onVolume, action, x, y, onC
         <Avatar person={person} size={28} />
         <div className="stack">
           <span className="uv-name">{person.name}</span>
-          <span className="uv-sub">{sub} · double-clic : 0 dB</span>
+          <span className="uv-sub">{sub}</span>
         </div>
       </div>
       <div className="uv-row">
@@ -145,7 +143,8 @@ function VolumePopover({ person, sub, label, on, db, onVolume, action, x, y, onC
       </div>
       <hr />
       <button type="button" className={on ? 'danger' : ''} onClick={action.onToggle}>
-        <Icon name={on ? 'earOff' : 'ear'} size={14} /> {on ? action.stop : action.start}
+        <span className="menu-ico"><Icon name={on ? 'earOff' : 'ear'} size={14} /></span>
+        {on ? action.stop : action.start}
       </button>
     </Popover>
   );

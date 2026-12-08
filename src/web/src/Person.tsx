@@ -4,9 +4,9 @@ import { LISTEN_MUTE_DB, type ClientPresence, type Person } from '../../shared/t
 import { PALETTE } from '../../shared/colors.ts';
 import { movePerson, send, updatePerson } from './api.ts';
 import { toggleEar, toggleMic } from './audio.ts';
-import { EarVolumeRow, SelfMonitorRow } from './Controls.tsx';
-import { StripOptions, type StripIndex } from './strips.tsx';
-import { EditableText, Icon, Menu, Mute, DbSlider, Toggle, fmtDb, initials, type IconName, type MenuItem } from './ui.tsx';
+import { EarVolumeRow, MicLevelRow, SelfMonitorRow, SwitchRow } from './Controls.tsx';
+import { stripOptions, type StripIndex } from './strips.ts';
+import { EditableText, Icon, Menu, Mute, Select, fmtDb, initials, type IconName, type MenuItem } from './ui.tsx';
 
 export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'color'>; size?: number }) {
   return (
@@ -16,9 +16,8 @@ export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'c
   );
 }
 
-export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy, dropTarget, online, mine, onContext }: {
+export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropTarget, online, mine, onContext }: {
   person: Person;
-  hears: Person[] | undefined;
   /** My own volume for this person (dB offset in my ear), when I am someone. */
   mine?: number;
   /** Right click: my volume for this person, as on Discord. */
@@ -151,34 +150,10 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
               <StripSelect kind="ear" regie={regie} value={person.ear} strips={strips} owner={person.id} onChange={(ear) => update({ ear })} />
             </div>
           )}
-          {person.ear && (
-            <div className="drow top">
-              <span className="label">Entend</span>
-              <span className="hears">
-                {hears && hears.length
-                  ? hears.map((h) => <span key={h.id} className="pill small quiet">{h.id === person.id ? 'Soi-même' : h.name}</span>)
-                  : <span className="tertiary">Personne pour l’instant</span>}
-              </span>
-            </div>
-          )}
           {person.ear && person.mic && <SelfMonitorRow person={person} label="S’entendre" />}
-          {regie && person.mic && (
-            <div className="drow">
-              <span className="label grow">Parle à tous les groupes</span>
-              <Toggle label="Parle à tous les groupes" on={person.broadcast} onChange={(broadcast) => update({ broadcast })} />
-            </div>
-          )}
-          {person.mic && (
-            <div className="dslider">
-              <div className="drow">
-                <span className="label grow" title="Le niveau de ce micro dans les écoutes des autres">Niveau du micro</span>
-                <span className="value">{fmtDb(person.micDb)}</span>
-                {person.ear && <span className="mute-spacer" />}
-              </div>
-              <DbSlider label="Niveau du micro dans les écoutes" value={person.micDb} onChange={(micDb) => update({ micDb })} />
-            </div>
-          )}
+          {regie && person.mic && <MicLevelRow person={person} />}
           {person.ear && ear && <EarVolumeRow ear={ear} online={online} label="Volume de l’écoute" />}
+          {regie && person.mic && <SwitchRow label="Parle à tous les groupes" on={person.broadcast} onChange={(broadcast) => update({ broadcast })} />}
           {!person.mic && !person.ear && <span className="label">Aucun micro ni écoute attribué.</span>}
         </div>
       )}
@@ -196,13 +171,11 @@ function StripSelect({ kind, value, strips, owner, onChange, regie }: {
   onChange: (v: string | null) => void;
 }) {
   return (
-    <label className="pill">
+    <span className="pill">
       <Icon name={kind} size={12} />
-      <select className="select" aria-label={kind === 'mic' ? 'Micro' : 'Écoute'}
-        value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-        {/* Only the régie may take a strip from someone else. */}
-        <StripOptions kind={kind} index={strips} self={owner} none={kind === 'mic' ? 'Aucun micro' : 'Aucune écoute'} lockTaken={!regie} />
-      </select>
-    </label>
+      {/* Only the régie may take a strip from someone else. */}
+      <Select label={kind === 'mic' ? 'Micro' : 'Écoute'} value={value ?? ''} onChange={(v) => onChange(v || null)}
+        options={stripOptions({ kind, index: strips, self: owner, none: kind === 'mic' ? 'Aucun micro' : 'Aucune écoute', lockTaken: !regie })} />
+    </span>
   );
 }

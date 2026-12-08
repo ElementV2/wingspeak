@@ -10,7 +10,7 @@ import { WingDriver } from './drivers/wing.ts';
 import { X32Driver } from './drivers/x32.ts';
 import { scanConsoles } from './discovery.ts';
 import { resolveNic } from './network.ts';
-import { computeRouting, type Desired } from '../shared/routing.ts';
+import { computeRouting, type Desired } from './routing.ts';
 import type { Store, StoredSettings } from './store.ts';
 
 export interface Actor {

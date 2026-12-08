@@ -1,4 +1,5 @@
 import type { Person, Strip } from '../../shared/types.ts';
+import type { SelectOption } from './ui.tsx';
 
 /** The console's strips by id, and who uses each one (as mic or as ear). */
 export interface StripIndex {
@@ -16,31 +17,24 @@ export function buildStripIndex(sources: Strip[], mixes: Strip[], persons: Recor
   return { sources: new Map(sources.map((s) => [s.id, s])), mixes: new Map(mixes.map((s) => [s.id, s])), owner };
 }
 
-/** A strip in a list of choices: "Bus 1 — Réal" when someone has it, "Bus 16 — Ear invité" otherwise. */
-export function stripChoice(st: Strip, owner?: string): string {
-  const extra = owner ?? st.name.trim();
-  return extra ? `${st.label} — ${extra}` : st.label;
-}
-
 /**
- * The options of every mic or ear list: an empty choice, then each strip with who has it.
+ * The choices of every mic or ear list: an empty choice, then each strip with who has it
+ * ("Bus 1 — Réal") or else its console name ("Bus 16 — Ear invité").
  * `self` is the person choosing (their own strips show no name); with `lockTaken`, others' strips cannot be picked.
  */
-export function StripOptions({ kind, index, self, none, lockTaken }: {
+export function stripOptions({ kind, index, self, none, lockTaken }: {
   kind: 'mic' | 'ear';
   index: StripIndex;
   self?: string;
   none: string;
   lockTaken: boolean;
-}) {
-  return (
-    <>
-      <option value="">{none}</option>
-      {[...(kind === 'mic' ? index.sources : index.mixes).values()].map((st) => {
-        const who = index.owner.get(st.id);
-        const other = who && who.id !== self ? who : undefined;
-        return <option key={st.id} value={st.id} disabled={!!other && lockTaken}>{stripChoice(st, other?.name)}</option>;
-      })}
-    </>
-  );
+}): SelectOption[] {
+  return [
+    { value: '', label: none },
+    ...[...(kind === 'mic' ? index.sources : index.mixes).values()].map((st) => {
+      const who = index.owner.get(st.id);
+      const other = who && who.id !== self ? who : undefined;
+      return { value: st.id, label: st.label, detail: other?.name ?? (st.name.trim() || undefined), disabled: !!other && lockTaken };
+    }),
+  ];
 }

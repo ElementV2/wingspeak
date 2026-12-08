@@ -1,7 +1,7 @@
-import { LISTEN_MUTE_DB, clampDb, type Person, type Room } from './types.ts';
+import { LISTEN_MUTE_DB, clampDb, type Person, type Room } from '../shared/types.ts';
 
 /**
- * The whole "TeamSpeak" rule, in one place for the server (console sends) and the page (who hears whom).
+ * The whole "TeamSpeak" rule, in one place.
  *
  * A speaker is in a listener's ear when both are in the same room, or the speaker broadcasts to all,
  * or it is the listener's own mic and they want to hear themselves; never when the mic is muted,
@@ -50,17 +50,6 @@ export function computeRouting(rooms: Room[], persons: Record<string, Person>): 
       if (out.get(key)?.on && !on) continue;
       out.set(key, { mic: speaker.mic, ear: listener.ear, on, db });
     }
-  }
-  return out;
-}
-
-/** Listener id → the people they hear right now (only people who have an ear). */
-export function whoHears(rooms: Room[], persons: Record<string, Person>): Map<string, Person[]> {
-  const roomOf = roomIndex(rooms);
-  const all = Object.values(persons);
-  const out = new Map<string, Person[]>();
-  for (const listener of all) {
-    if (listener.ear) out.set(listener.id, all.filter((speaker) => hears(listener, speaker, roomOf).on));
   }
   return out;
 }

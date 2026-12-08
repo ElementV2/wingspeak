@@ -16,6 +16,11 @@ const paths = {
   plus: 'M12 5v14 M5 12h14',
   more: 'M6 12h.01 M12 12h.01 M18 12h.01',
   chevron: 'M9 6l6 6-6 6',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  pencil: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
+  arrowLeft: 'M19 12H5 M11 6l-6 6 6 6',
+  arrowRight: 'M5 12h14 M13 6l6 6-6 6',
+  updown: 'M8 9.5l4-4 4 4 M8 14.5l4 4 4-4',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13Z M15.5 15.5 20 20',
   trash: 'M5 7h14 M10 7V5h4v2 M7 7l1 12h8l1-12',
   wand: 'M5 19 15 9 M14 5l1 2 2 1-2 1-1 2-1-2-2-1 2-1z M18.5 12.5l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5z',
@@ -97,6 +102,9 @@ export function Toggle({ on, onChange, disabled, label }: { on: boolean; onChang
  * The FluxOMT slider. The value lives here while dragging and goes out at most every 40 ms,
  * then once more on release, so a fader drag stays smooth without flooding the console.
  */
+/** Knob diameter, in step with .slider .knob in styles.css. */
+const KNOB = 20;
+
 export function Slider({ value, min, max, onChange, disabled, label, curve = 'linear', format }: {
   value: number;
   min: number;
@@ -137,9 +145,10 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
     const r = Math.round(v * 2) / 2;
     return Math.abs(r) < 0.75 ? 0 : r; // a little magnet at 0 dB
   };
+  // The knob's centre travels inside the slider (half a knob from each end): it never sticks out.
   const at = (clientX: number) => {
     const r = ref.current!.getBoundingClientRect();
-    return snap(fromPos((clientX - r.left) / r.width));
+    return snap(fromPos((clientX - r.left - KNOB / 2) / (r.width - KNOB)));
   };
   const emit = (v: number, final: boolean) => {
     const now = performance.now();
@@ -154,12 +163,13 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
     setLocal(v);
     emit(v, final);
   };
-  const pos = Math.max(0, Math.min(1, toPos(shown))) * 100;
+  const pos = Math.max(0, Math.min(1, toPos(shown)));
   return (
     <div
       ref={ref}
       className={`slider${disabled ? ' disabled' : ''}`}
       role="slider"
+      title={disabled ? undefined : 'Double-clic : 0 dB'}
       tabIndex={disabled ? -1 : 0}
       aria-label={label}
       aria-valuemin={min}
@@ -194,8 +204,8 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
       }}
     >
       <div className="track" />
-      <div className="fill" style={{ width: `${pos}%` }} />
-      <div className="knob" style={{ left: `${pos}%` }} />
+      <div className="fill" style={{ '--p': pos } as CSSProperties} />
+      <div className="knob" style={{ '--p': pos } as CSSProperties} />
     </div>
   );
 }
@@ -271,6 +281,17 @@ export interface MenuItem {
   swatches?: { colors: string[]; onPick: (i: number) => void };
 }
 
+/** No separator at either end, nor two in a row (items that depend on the context may be missing). */
+function tidy(items: MenuItem[]): MenuItem[] {
+  const out: MenuItem[] = [];
+  for (const it of items) {
+    if (it.separator && (!out.length || out[out.length - 1]!.separator)) continue;
+    out.push(it);
+  }
+  while (out.length && out[out.length - 1]!.separator) out.pop();
+  return out;
+}
+
 /** A small macOS-style menu under an element (above it when there is no room below). */
 export function Menu({ anchor, items, onClose }: { anchor: DOMRect; items: MenuItem[]; onClose: () => void }) {
   return (
@@ -280,7 +301,7 @@ export function Menu({ anchor, items, onClose }: { anchor: DOMRect; items: MenuI
         const below = anchor.bottom + 4;
         return { left, top: below + r.height > window.innerHeight - 8 ? Math.max(8, anchor.top - r.height - 4) : below };
       }}>
-      {items.map((it, k) =>
+      {tidy(items).map((it, k) =>
         it.separator ? <hr key={k} /> : it.swatches ? (
           <div className="swatches" key={k}>
             {it.swatches.colors.map((c, i) => (
@@ -291,7 +312,7 @@ export function Menu({ anchor, items, onClose }: { anchor: DOMRect; items: MenuI
         ) : (
           <button key={k} type="button" role="menuitem" className={it.danger ? 'danger' : ''}
             onClick={() => { it.onClick?.(); onClose(); }}>
-            {it.icon && <Icon name={it.icon} size={14} />}
+            <span className="menu-ico">{it.icon && <Icon name={it.icon} size={14} />}</span>
             {it.label}
           </button>
         ),
@@ -300,18 +321,155 @@ export function Menu({ anchor, items, onClose }: { anchor: DOMRect; items: MenuI
   );
 }
 
-/** Escape closes; with a panel, so does a press anywhere outside it. */
+export interface SelectOption {
+  value: string;
+  label: string;
+  /** Shown after the label, quieter ("Ch 3 — Réal": who has it, or the strip's name). */
+  detail?: string;
+  disabled?: boolean;
+}
+
+/**
+ * Every drop-down list of the app: the same button, and the same panel as the menus (never the
+ * system's own list), with a check on the current choice. Keyboard: ↑ ↓ Home End, Enter, Escape.
+ */
+export function Select({ value, options, onChange, label, className = '', autoFocus }: {
+  value: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+  label: string;
+  /** Sizes: "boxed wide", "boxed wider"…; without "boxed", a quiet inline list. */
+  className?: string;
+  autoFocus?: boolean;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<DOMRect | null>(null);
+  const current = options.find((o) => o.value === value);
+  const close = () => {
+    setOpen(null);
+    button.current?.focus();
+  };
+  return (
+    <>
+      <button type="button" ref={button} className={`select ${className}`} aria-label={label} aria-haspopup="listbox"
+        aria-expanded={!!open} autoFocus={autoFocus} onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => setOpen(open ? null : button.current!.getBoundingClientRect())}
+        onKeyDown={(e) => {
+          if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+            e.preventDefault();
+            setOpen(button.current!.getBoundingClientRect());
+          }
+        }}>
+        <span className="select-text">{current ? optionText(current) : ''}</span>
+        <Icon name="updown" size={12} stroke={2} />
+      </button>
+      {open && <SelectList anchor={open} options={options} value={value} label={label} onClose={close}
+        onPick={(v) => { close(); if (v !== value) onChange(v); }} />}
+    </>
+  );
+}
+
+function optionText(o: SelectOption) {
+  return o.detail ? `${o.label} — ${o.detail}` : o.label;
+}
+
+function SelectList({ anchor, options, value, label, onPick, onClose }: {
+  anchor: DOMRect;
+  options: SelectOption[];
+  value: string;
+  label: string;
+  onPick: (value: string) => void;
+  onClose: () => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(() => Math.max(0, options.findIndex((o) => o.value === value)));
+  const move = (from: number, step: number) => {
+    for (let k = from + step; k >= 0 && k < options.length; k += step) if (!options[k]!.disabled) return k;
+    return from;
+  };
+  useLayoutEffect(() => {
+    list.current?.querySelector<HTMLElement>(`[data-k="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+  useEffect(() => list.current?.focus(), []);
+  return (
+    <Floating className="menu listbox" role="presentation" onClose={onClose} at={anchor}
+      place={(r) => {
+        const left = Math.max(8, Math.min(anchor.left, window.innerWidth - r.width - 8));
+        const below = anchor.bottom + 4;
+        return { left, top: below + r.height > window.innerHeight - 8 ? Math.max(8, anchor.top - r.height - 4) : below };
+      }}>
+      <div ref={list} role="listbox" aria-label={label} tabIndex={-1} className="listbox-items" style={{ minWidth: anchor.width }}
+        aria-activedescendant={`opt-${active}`}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') setActive(move(active, 1));
+          else if (e.key === 'ArrowUp') setActive(move(active, -1));
+          else if (e.key === 'Home') setActive(move(-1, 1));
+          else if (e.key === 'End') setActive(move(options.length, -1));
+          else if (e.key === 'Enter' || e.key === ' ') { if (!options[active]?.disabled) onPick(options[active]!.value); }
+          else if (e.key === 'Tab') onClose();
+          else return;
+          e.preventDefault();
+        }}>
+        {options.map((o, k) => (
+          <button key={o.value} id={`opt-${k}`} data-k={k} type="button" role="option" tabIndex={-1}
+            aria-selected={o.value === value} disabled={o.disabled}
+            className={k === active ? 'active' : ''} onPointerEnter={() => !o.disabled && setActive(k)}
+            onClick={() => onPick(o.value)}>
+            <span className="menu-ico">{o.value === value && <Icon name="check" size={13} stroke={2.2} />}</span>
+            <span className="opt-label">{o.label}</span>
+            {o.detail && <span className="opt-detail">{o.detail}</span>}
+          </button>
+        ))}
+      </div>
+    </Floating>
+  );
+}
+
+/** Open layers (sheets, menus, lists, popovers), the last one on top: Escape closes only that one. */
+const layers: object[] = [];
+
+function swallowNextClick() {
+  const stop = (e: Event) => {
+    e.stopPropagation();
+    e.preventDefault();
+    done();
+  };
+  const done = () => {
+    window.removeEventListener('click', stop, true);
+    clearTimeout(timer);
+  };
+  window.addEventListener('click', stop, true);
+  const timer = setTimeout(done, 600);
+}
+
+/** Escape closes (the top layer only); with a panel, so does a press anywhere outside it. */
 function useDismiss(onClose: () => void, panel?: RefObject<HTMLElement | null>) {
+  // The latest onClose, without re-registering: a layer keeps its place in the stack while it is open.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    const down = (e: PointerEvent) => panel && !panel.current?.contains(e.target as Node) && onClose();
+    const me = {};
+    layers.push(me);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || layers[layers.length - 1] !== me) return;
+      e.stopPropagation();
+      close.current();
+    };
+    const down = (e: PointerEvent) => {
+      if (!panel || panel.current?.contains(e.target as Node)) return;
+      close.current();
+      // As on macOS, the click that closes a menu does nothing else: on the button that opened
+      // it, it does not open it again.
+      if (e.button === 0) swallowNextClick();
+    };
     window.addEventListener('keydown', key);
     window.addEventListener('pointerdown', down, true);
     return () => {
+      layers.splice(layers.indexOf(me), 1);
       window.removeEventListener('keydown', key);
       window.removeEventListener('pointerdown', down, true);
     };
-  }, [onClose, panel]);
+  }, [panel]);
 }
 
 /**

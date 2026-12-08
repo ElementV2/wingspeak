@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { AppState, Person } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity, updatePerson, useSnap } from './api.ts';
-import { Sheet } from './ui.tsx';
-import { StripOptions, buildStripIndex } from './strips.tsx';
+import { Select, Sheet } from './ui.tsx';
+import { buildStripIndex, stripOptions } from './strips.ts';
 
 /**
  * Arriving on WingSpeak: pick your mic (the console input) and your ear (the bus in your
@@ -75,15 +75,13 @@ export function Join({ state, onDone, current }: { state: AppState; onDone?: () 
         <div className="group">
           <div className="row">
             <span className="grow">Mon micro</span>
-            <select className="select boxed wide" autoFocus value={mic} onChange={(e) => setMic(e.target.value)} aria-label="Mon micro">
-              <StripOptions kind="mic" index={strips} self={current?.id} none="Choisir…" lockTaken={false} />
-            </select>
+            <Select className="boxed wide" autoFocus value={mic} onChange={setMic} label="Mon micro"
+              options={stripOptions({ kind: 'mic', index: strips, self: current?.id, none: 'Choisir…', lockTaken: false })} />
           </div>
           <div className="row">
             <span className="grow">Mon écoute</span>
-            <select className="select boxed wide" value={ear} onChange={(e) => setEar(e.target.value)} aria-label="Mon écoute">
-              <StripOptions kind="ear" index={strips} self={current?.id} none="Choisir…" lockTaken={false} />
-            </select>
+            <Select className="boxed wide" value={ear} onChange={setEar} label="Mon écoute"
+              options={stripOptions({ kind: 'ear', index: strips, self: current?.id, none: 'Choisir…', lockTaken: false })} />
           </div>
           <div className="row">
             <span className="grow">Nom <span className="hint">(facultatif)</span></span>

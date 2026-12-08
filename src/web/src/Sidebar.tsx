@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import type { Strip } from '../../shared/types.ts';
 import { send } from './api.ts';
-import type { StripIndex } from './strips.tsx';
+import type { StripIndex } from './strips.ts';
 import { Icon, Segmented } from './ui.tsx';
 
 /** The console's inputs and outputs, to drag onto people or into rooms. Régie only. */

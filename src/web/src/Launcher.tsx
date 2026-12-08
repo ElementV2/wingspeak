@@ -3,7 +3,7 @@ import { APP_VERSION, copyAddress, send, updateSettings, useSnap } from './api.t
 import { Toasts } from './App.tsx';
 import { AccessTab, ConsoleTab, LogTab, PresetsTab, RoutingTab } from './Settings.tsx';
 import { UpdateBanner, UpdatePanel } from './Update.tsx';
-import { Icon, Notices, Sheet, Toggle, consoleModel, consoleStatus, useLasting, type IconName } from './ui.tsx';
+import { Icon, Notices, Select, Sheet, Toggle, consoleModel, consoleStatus, useLasting, type IconName } from './ui.tsx';
 
 // Functions the native window exposes to this page (window.ts). Absent in a normal browser.
 declare global {
@@ -214,12 +214,12 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
           <div className="row">
             <span className="ico"><Icon name="globe" size={15} /></span>
             <span className="grow">Carte réseau</span>
-            <select className="select boxed nic" value={nicValue} aria-label="Carte réseau"
-              onChange={(e) => updateSettings({ nic: e.target.value })}>
-              <option value="">Automatique (toutes)</option>
-              {interfaces.map((n) => <option key={n.name + n.address} value={n.name}>{`${n.name} · ${n.address}`}</option>)}
-              {nicMissing && <option value={state.settings.nic}>{`${state.settings.nic} (déconnectée)`}</option>}
-            </select>
+            <Select className="boxed nic" value={nicValue} label="Carte réseau" onChange={(nic) => updateSettings({ nic })}
+              options={[
+                { value: '', label: 'Automatique', detail: 'toutes' },
+                ...interfaces.map((n) => ({ value: n.name, label: n.name, detail: n.address })),
+                ...(nicMissing ? [{ value: state.settings.nic, label: state.settings.nic, detail: 'déconnectée' }] : []),
+              ]} />
           </div>
           <div className="row">
             <span className="ico"><Icon name="link" size={15} /></span>

@@ -260,31 +260,46 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .field.wide, .select.boxed.wide { width: 200px; }
 
 .select {
-  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
   height: 24px;
-  padding: 0 24px 0 8px;
+  padding: 0 7px 0 8px;
   border-radius: var(--r-control);
   border: 1px solid transparent;
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3' fill='none' stroke='%23999' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 7px center;
+  background: transparent;
+  color: var(--text);
   text-align: right;
-  text-align-last: right;
   outline: none;
   max-width: 100%;
   min-width: 0;
 }
-.select:hover { background-color: var(--hover); }
+.select > svg { flex: none; color: var(--tertiary); }
+.select-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select:hover, .select[aria-expanded='true'] { background-color: var(--hover); }
 .select:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-.select option { background: var(--menu); color: var(--text); }
-/* A select that looks like a field (left aligned, bordered). */
+/* A list that looks like a field (left aligned, bordered). */
 .select.boxed {
+  justify-content: space-between;
   height: 28px;
-  padding-left: 10px;
-  padding-right: 28px;
+  padding: 0 8px 0 10px;
   text-align: left;
-  text-align-last: left;
   border-color: var(--field-border);
   background-color: var(--field);
 }
+.select.boxed:hover, .select.boxed[aria-expanded='true'] { border-color: var(--tertiary); }
+
+/* The list a Select opens: the menu panel, a check on the current choice, details on the right. */
+.menu.listbox { max-height: min(360px, calc(100vh - 16px)); overflow-y: auto; }
+.listbox-items { outline: none; }
+.listbox-items button .opt-label { white-space: nowrap; }
+.listbox-items button .opt-detail { margin-left: auto; padding-left: 20px; color: var(--secondary); white-space: nowrap; }
+.listbox-items button:hover { background: transparent; color: inherit; }
+.listbox-items button.active { background: var(--accent); color: #fff; }
+.listbox-items button.active .opt-detail { color: rgba(255, 255, 255, 0.8); }
+.listbox-items button:disabled { color: var(--tertiary); }
+.listbox-items button:disabled .opt-detail { color: var(--tertiary); }
 
 .toggle {
   position: relative;
@@ -316,13 +331,14 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 
 .slider { position: relative; height: 22px; flex: 1; min-width: 60px; touch-action: none; }
 .slider .track { position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--track); }
-.slider .fill { position: absolute; left: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--accent); }
+/* The knob (20 px) stays inside: its centre goes from 10 px to width − 10 px; --p is 0…1. */
+.slider .fill { position: absolute; left: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--accent); width: calc(10px + (100% - 20px) * var(--p)); }
 .slider .knob {
   position: absolute;
   top: 1px;
+  left: calc((100% - 20px) * var(--p));
   width: 20px;
   height: 20px;
-  margin-left: -10px;
   border-radius: 50%;
   background: var(--knob);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.2);
@@ -521,19 +537,14 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 }
 .person .details .label { color: var(--secondary); }
 .person .details .assign { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.person .drow { display: flex; align-items: center; gap: 10px; min-height: 24px; }
-.person .drow.top { align-items: flex-start; }
-.person .drow.top .label { line-height: 18px; width: 52px; flex: none; }
-.person .drow .value { min-width: 0; }
-.person .dslider { display: flex; flex-direction: column; gap: 6px; }
 /* In a column, flex: 1 would squash the slider to 0 px and draw it outside its row. */
-.person .dslider .slider { flex: none; width: 100%; }
-.person .dslider + .dslider { margin-top: 4px; }
-.person .mute-spacer { width: 30px; flex: none; }
 .person-dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 10px; font-weight: 600; flex: none; }
 
 .assign .pill { padding-right: 0; height: 24px; border-radius: 12px; }
-.assign .pill .select { height: 22px; text-align: left; text-align-last: left; max-width: 220px; }
+.assign .pill .select { height: 22px; padding-left: 4px; max-width: 220px; }
+/* Inside a pill the list is the pill: the pill lights up, not a box within it. */
+.assign .pill:has(.select:hover), .assign .pill:has(.select[aria-expanded='true']) { border-color: var(--tertiary); }
+.assign .pill .select:hover, .assign .pill .select[aria-expanded='true'] { background: transparent; }
 
 .overlay-card {
   display: flex;
@@ -594,10 +605,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .big-toggle:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
 
 /* Réglages sheet: one level per line, sliders lined up. */
-.levels .row { gap: 12px; }
-.levels .lbl { width: 116px; flex: none; color: var(--text); white-space: nowrap; }
-.levels .value { min-width: 56px; }
-.levels .end-spacer { width: 38px; flex: none; }
 
 /* ───────────── banners ───────────── */
 
@@ -704,6 +711,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   text-align: left;
 }
 .menu button:hover { background: var(--accent); color: #fff; }
+/* Every menu line keeps a slot for its icon (or a list's check), so all texts start at the same place. */
+.menu-ico { width: 14px; display: grid; place-items: center; flex: none; }
 .menu button.danger { color: var(--red); }
 .menu button.danger:hover { background: var(--red); color: #fff; }
 .menu hr { border: none; border-top: 1px solid var(--separator); margin: 5px 10px; }
@@ -815,7 +824,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-.person .details .hears { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; flex: 1; }
 .overlay-card.strip { min-height: 0; padding: 8px 16px 8px 12px; }
 
 /* rows that open something, small helpers */
@@ -827,7 +835,6 @@ button.row.link:hover { background: var(--hover); }
 .row .chev-spacer { width: 13px; flex: none; }
 .row.indent { padding-left: calc(var(--inset) + 16px); }
 .row.indent.off .grow { color: var(--tertiary); }
-.label-col { width: 150px; flex: none; }
 .error-text { color: var(--red); }
 .selectable { user-select: text; -webkit-user-select: text; }
 .notes { white-space: pre-wrap; max-height: 180px; overflow: auto; user-select: text; -webkit-user-select: text; line-height: 1.45; }
@@ -859,19 +866,23 @@ button.row.link:hover { background: var(--hover); }
 .section-head .section-title { font-size: 15px; }
 
 /* Right click on someone (or oneself): their volume in my headphones. */
-.popover { width: 280px; padding: 10px 6px 6px; }
-.uv-head { display: flex; align-items: center; gap: 10px; padding: 0 8px 8px; }
+/* Every line starts at the menus' inset: panel padding 5 + 10. */
+.popover { width: 280px; padding: 10px 5px 5px; }
+.uv-head { display: flex; align-items: center; gap: 10px; padding: 0 10px 8px; }
 .uv-name { font-weight: 600; }
 .uv-sub { color: var(--tertiary); font-size: 12px; }
-.uv-row { display: flex; align-items: center; gap: 10px; padding: 4px 10px 8px; color: var(--secondary); }
+.uv-row { display: flex; align-items: center; gap: 12px; padding: 4px 10px 8px; color: var(--secondary); }
 .uv-row .value { min-width: 56px; }
 .pill.mine-off { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 
 /* One sound control per line, the same everywhere: label · slider · value · switch or mute. */
 .ctl { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 28px; }
-.ctl-label { width: 112px; flex: none; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.levels .ctl-label { color: var(--text); }
+.ctl-label { width: 132px; flex: none; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row > .ctl .ctl-label { color: var(--text); }
+.ctl-label.grow { width: auto; flex: 1; }
 .ctl .value { min-width: 56px; }
-.ctl .toggle, .ctl .mute { flex: none; }
-.ctl .mute { width: 38px; } /* same slot as the switch, so the values line up */
-.person .details .ctl-label { width: 82px; }
+/* The end slot: a switch or a mute, or nothing, always 38 px, so the values line up. */
+.ctl-end { width: 38px; flex: none; display: flex; justify-content: flex-end; }
+.ctl-end .mute { width: 38px; }
+.person .details .ctl-label { width: 120px; }
+.person .details .ctl-label.grow { width: auto; }

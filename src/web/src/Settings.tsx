@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ConsoleKind, Settings as S } from '../../shared/types.ts';
 import { copyAddress, getIdentity, patchIdentity, send, setIdentity, subscribeLog, toast, updateSettings, useSnap } from './api.ts';
-import { DbSlider, Icon, Segmented, Sheet, Toggle, consoleStatus, fmtClock, fmtDateTime, fmtDb } from './ui.tsx';
+import { Icon, Segmented, Sheet, Toggle, consoleStatus, fmtClock, fmtDateTime } from './ui.tsx';
+import { LevelRow } from './Controls.tsx';
 import { UpdatePanel } from './Update.tsx';
 
 type Tab = 'console' | 'routing' | 'presets' | 'access' | 'updates' | 'log';
@@ -130,10 +131,7 @@ export function RoutingTab({ settings }: { settings: S }) {
           <Toggle label="Chacun s’entend par défaut" on={settings.hearSelfDefault} onChange={(hearSelfDefault) => updateSettings({ hearSelfDefault })} />
         </div>
         <div className="row">
-          <span className="label-col">Niveau par défaut</span>
-          <DbSlider label="Niveau d’envoi par défaut" value={settings.defaultMicDb}
-            onChange={(defaultMicDb, final) => final && updateSettings({ defaultMicDb })} />
-          <span className="value">{fmtDb(settings.defaultMicDb)}</span>
+          <LevelRow label="Niveau par défaut" value={settings.defaultMicDb} onChange={(defaultMicDb, final) => final && updateSettings({ defaultMicDb })} />
         </div>
         <div className="row tall">
           <div className="stack grow">

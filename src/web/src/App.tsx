@@ -5,10 +5,9 @@ import {
 } from '@dnd-kit/core';
 import { type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
-import { whoHears } from '../../shared/routing.ts';
 import { movePerson, send, updatePerson, useIdentity, useSnap } from './api.ts';
 import { Avatar, PersonRow } from './Person.tsx';
-import { buildStripIndex, type StripIndex } from './strips.tsx';
+import { buildStripIndex, type StripIndex } from './strips.ts';
 import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
 import { Sidebar } from './Sidebar.tsx';
@@ -218,11 +217,10 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   const activeStrip = active?.startsWith('s:') ? strips.sources.get(active.slice(2)) ?? strips.mixes.get(active.slice(2)) : undefined;
   const me = meId ? state.persons[meId] : undefined;
 
-  const hearing = useMemo(() => whoHears(state.rooms, state.persons), [state.rooms, state.persons]);
   const [roomSheet, setRoomSheet] = useState<{ room: Room | null } | null>(null);
   const [userVolume, setUserVolume] = useState<{ id: string; x: number; y: number } | null>(null);
   const meIsPerson = !!meId && !!state.persons[meId];
-  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, hearing, onRename: (room: Room) => setRoomSheet({ room }),
+  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, onRename: (room: Room) => setRoomSheet({ room }),
     onUserVolume: (id: string, x: number, y: number) => setUserVolume({ id, x, y }) };
 
   const nameOf = (raw: string | number | undefined): string => {
@@ -303,7 +301,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   );
 }
 
-function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over, hearing, onRename, onUserVolume }: {
+function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over, onRename, onUserVolume }: {
   room: Room | null;
   index: number;
   count: number;
@@ -317,7 +315,6 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   overPerson: string | null;
   online: boolean;
   over: boolean;
-  hearing: Map<string, Person[]>;
   onRename: (room: Room) => void;
   onUserVolume: (id: string, x: number, y: number) => void;
 }) {
@@ -332,12 +329,12 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   const canJoin = !!meId && !!state.persons[meId] && !here;
   const join = () => canJoin && movePerson(meId!, room ? room.id : null);
   const items: MenuItem[] = room ? [
-    { label: 'Renommer…', onClick: () => onRename(room) },
+    { label: 'Renommer…', icon: 'pencil' as const, onClick: () => onRename(room) },
     { swatches: { colors: PALETTE, onPick: (color) => send({ t: 'room.update', id: room.id, patch: { color } }) } },
     ...(regie ? [
       { separator: true },
-      ...(index > 0 ? [{ label: 'Déplacer vers la gauche', onClick: () => send({ t: 'room.move', id: room.id, index: index - 1 }) }] : []),
-      ...(index < count - 1 ? [{ label: 'Déplacer vers la droite', onClick: () => send({ t: 'room.move', id: room.id, index: index + 1 }) }] : []),
+      ...(index > 0 ? [{ label: 'Déplacer vers la gauche', icon: 'arrowLeft' as const, onClick: () => send({ t: 'room.move', id: room.id, index: index - 1 }) }] : []),
+      ...(index < count - 1 ? [{ label: 'Déplacer vers la droite', icon: 'arrowRight' as const, onClick: () => send({ t: 'room.move', id: room.id, index: index + 1 }) }] : []),
       { separator: true },
       { label: 'Supprimer le groupe', icon: 'trash' as const, danger: true, onClick: () => send({ t: 'room.delete', id: room.id }) },
     ] : []),
@@ -366,7 +363,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
       </div>
       <div className="group" ref={setNodeRef}>
           {members.map((id) => (
-            <PersonRow key={id} person={state.persons[id]!} hears={hearing.get(id)} strips={strips} regie={regie} me={id === meId}
+            <PersonRow key={id} person={state.persons[id]!} strips={strips} regie={regie} me={id === meId}
               mine={myself && id !== meId ? myself.listen?.[id] ?? 0 : undefined}
               onContext={myself?.ear && state.persons[id]!.mic ? (x, y) => onUserVolume(id, x, y) : undefined}
               canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} online={online} />
