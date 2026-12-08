@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
@@ -143,6 +143,14 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   const clientId = useSnap((s) => s.clientId);
   const [active, setActive] = useState<string | null>(null);
   const [overPerson, setOverPerson] = useState<string | null>(null);
+  // Where the last drop landed ("p:" person or "c:" group), lit up a moment to show it worked.
+  const [landed, setLanded] = useState<string | null>(null);
+  const landedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const land = (id: string) => {
+    clearTimeout(landedTimer.current);
+    setLanded(id);
+    landedTimer.current = setTimeout(() => setLanded(null), 1000);
+  };
   const [overRoom, setOverRoom] = useState<string | null>(null);
   const layout = useMemo(() => baseLayout(state), [state]);
   const online = info.status === 'online';
@@ -199,17 +207,23 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
     if (a.startsWith('s:')) {
       const stripId = a.slice(2);
       const isMic = strips.sources.has(stripId);
-      if (o?.startsWith('p:')) updatePerson(o.slice(2), isMic ? { mic: stripId } : { ear: stripId });
-      else if (o?.startsWith('c:')) {
+      if (o?.startsWith('p:')) {
+        updatePerson(o.slice(2), isMic ? { mic: stripId } : { ear: stripId });
+        land(o);
+      } else if (o?.startsWith('c:')) {
         const room = o.slice(2);
         send({ t: 'person.create', ...(isMic ? { mic: stripId } : { ear: stripId }), roomId: room === 'lobby' ? null : room });
+        land(o);
       }
       return finish();
     }
     send({ t: 'drag', personId: null });
     const from = containerOf(layout, a);
     const to = o ? containerOf(layout, o) : null;
-    if (to && to !== from) movePerson(a.slice(2), to === 'lobby' ? null : to);
+    if (to && to !== from) {
+      movePerson(a.slice(2), to === 'lobby' ? null : to);
+      land(a);
+    }
     finish();
   };
 
@@ -220,7 +234,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   const [roomSheet, setRoomSheet] = useState<{ room: Room | null } | null>(null);
   const [userVolume, setUserVolume] = useState<{ id: string; x: number; y: number } | null>(null);
   const meIsPerson = !!meId && !!state.persons[meId];
-  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, onRename: (room: Room) => setRoomSheet({ room }),
+  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, landed, online, onRename: (room: Room) => setRoomSheet({ room }),
     onUserVolume: (id: string, x: number, y: number) => setUserVolume({ id, x, y }) };
 
   const nameOf = (raw: string | number | undefined): string => {
@@ -287,7 +301,8 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
       {roomSheet && (
         <RoomSheet room={roomSheet.room} count={state.rooms.length} joining={!roomSheet.room && meIsPerson} onClose={() => setRoomSheet(null)} />
       )}
-      <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.3, 0.8, 0.4, 1)' }}>
+      {/* No flying back on drop: what was dropped lights up where it landed instead. */}
+      <DragOverlay dropAnimation={null}>
         {activePerson ? (
           <div className="overlay-card"><Avatar person={activePerson} /> {activePerson.name}</div>
         ) : activeStrip ? (
@@ -301,7 +316,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   );
 }
 
-function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over, onRename, onUserVolume }: {
+function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, landed, online, over, onRename, onUserVolume }: {
   room: Room | null;
   index: number;
   count: number;
@@ -313,6 +328,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   canDrag: (pid: string) => boolean;
   draggedBy: Map<string, ClientPresence>;
   overPerson: string | null;
+  landed: string | null;
   online: boolean;
   over: boolean;
   onRename: (room: Room) => void;
@@ -345,7 +361,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
     join();
   };
   return (
-    <section className={`room section${room ? '' : ' lobby'}${over ? ' over' : ''}${here ? ' here' : ''}${canJoin ? ' joinable' : ''}`}
+    <section className={`room section${room ? '' : ' lobby'}${over ? ' over' : ''}${here ? ' here' : ''}${canJoin ? ' joinable' : ''}${landed === `c:${key}` ? ' landed' : ''}`}
       aria-label={room ? room.name : 'Hors groupe'} aria-current={here ? 'location' : undefined} onDoubleClick={onDoubleClick}
       title={canJoin ? (room ? 'Double-cliquez pour rejoindre ce groupe' : 'Double-cliquez pour sortir de votre groupe') : undefined}>
       <div className="section-title room-head">
@@ -366,7 +382,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
             <PersonRow key={id} person={state.persons[id]!} strips={strips} regie={regie} me={id === meId}
               mine={myself && id !== meId ? myself.listen?.[id] ?? 0 : undefined}
               onContext={myself?.ear && state.persons[id]!.mic ? (x, y) => onUserVolume(id, x, y) : undefined}
-              canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} online={online} />
+              canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} landed={landed === `p:${id}`} online={online} />
           ))}
         {!members.length && (
           <div className="empty">

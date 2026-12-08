@@ -16,7 +16,7 @@ export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'c
   );
 }
 
-export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropTarget, online, mine, onContext }: {
+export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropTarget, landed, online, mine, onContext }: {
   person: Person;
   /** My own volume for this person (dB offset in my ear), when I am someone. */
   mine?: number;
@@ -28,6 +28,8 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
   canDrag: boolean;
   draggedBy: ClientPresence | undefined;
   dropTarget: boolean;
+  /** Just received a drop: lights up a moment. */
+  landed?: boolean;
   online: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -73,7 +75,7 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
   return (
     <div
       ref={setNodeRef}
-      className={`person${me ? ' me' : ''}${isDragging ? ' ghost' : ''}${dropTarget ? ' drop' : ''}${draggedBy ? ' locked' : ''}`}
+      className={`person${me ? ' me' : ''}${isDragging ? ' ghost' : ''}${dropTarget ? ' drop' : ''}${landed ? ' landed' : ''}${draggedBy ? ' locked' : ''}`}
       {...attributes}
       {...listeners}
       aria-roledescription={canDrag ? 'personne déplaçable' : 'personne'}

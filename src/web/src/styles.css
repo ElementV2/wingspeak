@@ -533,6 +533,15 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .person.me::before { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .person.drop::before { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .person.ghost { opacity: 0.3; }
+/* A drop that worked: the row (or the group) lights up in accent, then fades back. */
+.person.landed::before { animation: landed 1s ease-out; }
+.room.landed .group { animation: landed-group 1s ease-out; }
+@keyframes landed {
+  0%, 30% { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+}
+@keyframes landed-group {
+  0%, 30% { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
+}
 .person.locked .line { opacity: 0.55; }
 .person .line, .person .details { position: relative; }
 .person .line { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px 0 var(--inset); }
@@ -838,6 +847,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  /* Not a motion, a colour that fades: the proof a drop worked stays. */
+  .person.landed::before { animation: landed 1s ease-out !important; }
+  .room.landed .group { animation: landed-group 1s ease-out !important; }
 }
 
 .overlay-card.strip { min-height: 0; padding: 8px 16px 8px 12px; }
