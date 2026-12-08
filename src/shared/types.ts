@@ -145,7 +145,7 @@ export type ClientMsg =
   | { t: 'person.update'; id: string; patch: Partial<Omit<Person, 'id'>> }
   | { t: 'person.delete'; id: string }
   | { t: 'person.move'; id: string; roomId: string | null; index: number }
-  | { t: 'room.create'; name?: string }
+  | { t: 'room.create'; name?: string; join?: boolean }
   | { t: 'room.update'; id: string; patch: Partial<Pick<Room, 'name' | 'color'>> }
   | { t: 'room.delete'; id: string }
   | { t: 'room.move'; id: string; index: number }

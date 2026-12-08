@@ -80,7 +80,13 @@ test('participants only change themselves', async () => {
   expect(store.data.persons[me!.id]!.mic).toBe('ch:5');
   expect(() => engine.handle({ t: 'person.update', id: me!.id, patch: { ear: 'bus:2' } }, actor)).toThrow(PermissionError);
   expect(() => engine.handle({ t: 'person.update', id: me!.id, patch: { broadcast: true } }, actor)).toThrow(PermissionError);
-  expect(() => engine.handle({ t: 'room.create' }, actor)).toThrow(PermissionError);
+  // Like Discord: they open a group and are in it; deleting groups stays with the régie.
+  engine.handle({ t: 'room.create', name: 'Caméras', join: true }, actor);
+  const cams = store.data.rooms.find((r) => r.name === 'Caméras')!;
+  expect(cams.members).toEqual([me!.id]);
+  engine.handle({ t: 'room.update', id: cams.id, patch: { name: 'Cadreurs' } }, actor);
+  expect(cams.name).toBe('Cadreurs');
+  expect(() => engine.handle({ t: 'room.delete', id: cams.id }, actor)).toThrow(PermissionError);
   expect(() => engine.handle({ t: 'mix.fader', id: 'bus:2', db: 0 }, actor)).toThrow(PermissionError);
   engine.handle({ t: 'mix.fader', id: 'bus:1', db: -6 }, actor);
   expect(engine.driver.mix('bus:1')!.faderDb).toBe(-6);

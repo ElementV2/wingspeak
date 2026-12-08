@@ -12,7 +12,7 @@ import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
-import { EditableText, Icon, Menu, Mute, Slider, fmtDb, initials, type MenuItem } from './ui.tsx';
+import { Icon, Menu, Mute, Sheet, Slider, fmtDb, initials, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
 
@@ -276,7 +276,9 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
 
   const hearing = useHearing(state);
   const wide = useWide();
-  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, hearing };
+  const [roomSheet, setRoomSheet] = useState<{ room: Room | null } | null>(null);
+  const meIsPerson = !!meId && !!state.persons[meId];
+  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, hearing, onRename: (room: Room) => setRoomSheet({ room }) };
 
   const nameOf = (raw: string | number | undefined): string => {
     const id = String(raw ?? '');
@@ -330,22 +332,18 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
           <section className="section">
             <div className="head-row section-head">
               <div className="section-title">Groupes <span className="count tnum">{state.rooms.length}</span></div>
-              {regie && (
-                <button type="button" className="btn small" onClick={() => send({ t: 'room.create' })}>
-                  <Icon name="plus" size={13} /> Nouveau groupe
-                </button>
-              )}
+              <button type="button" className="btn small" onClick={() => setRoomSheet({ room: null })}>
+                <Icon name="plus" size={13} /> Nouveau groupe
+              </button>
             </div>
             <div className="board">
               {state.rooms.map((r, k) => (
                 <RoomColumn key={r.id} room={r} index={k} count={state.rooms.length} over={overRoom === r.id} {...roomProps} />
               ))}
               {!state.rooms.length && (
-                regie ? (
-                  <button type="button" className="new-room" onClick={() => send({ t: 'room.create' })}>
-                    <span><Icon name="plus" size={15} /> Créer un premier groupe</span>
-                  </button>
-                ) : <div className="new-room static">La régie n’a pas encore créé de groupe.</div>
+                <button type="button" className="new-room" onClick={() => setRoomSheet({ room: null })}>
+                  <span><Icon name="plus" size={15} /> Créer un premier groupe</span>
+                </button>
               )}
               {!wide && <RoomColumn room={null} index={-1} count={0} over={overRoom === 'lobby'} {...roomProps} />}
             </div>
@@ -357,6 +355,9 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
           </aside>
         )}
       </div>
+      {roomSheet && (
+        <RoomSheet room={roomSheet.room} count={state.rooms.length} joining={!roomSheet.room && meIsPerson} onClose={() => setRoomSheet(null)} />
+      )}
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.3, 0.8, 0.4, 1)' }}>
         {activePerson ? (
           <div className="overlay-card"><Avatar person={activePerson} /> {activePerson.name}</div>
@@ -371,7 +372,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   );
 }
 
-function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over, hearing }: {
+function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over, hearing, onRename }: {
   room: Room | null;
   index: number;
   count: number;
@@ -386,31 +387,45 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   online: boolean;
   over: boolean;
   hearing: Map<string, Person[]>;
+  onRename: (room: Room) => void;
 }) {
   const key = room?.id ?? 'lobby';
   const { setNodeRef } = useDroppable({ id: `c:${key}` });
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const members = (layout[key] ?? []).filter((id) => state.persons[id]);
+  const here = !!meId && members.includes(meId);
+  const canJoin = !!meId && !!state.persons[meId] && !here;
+  const join = () => canJoin && send({ t: 'person.move', id: meId!, roomId: room ? room.id : null, index: 1e9 });
   const items: MenuItem[] = room ? [
+    { label: 'Renommer…', onClick: () => onRename(room) },
     { swatches: { colors: PALETTE, onPick: (color) => send({ t: 'room.update', id: room.id, patch: { color } }) } },
-    { separator: true },
-    ...(index > 0 ? [{ label: 'Déplacer vers la gauche', onClick: () => send({ t: 'room.move', id: room.id, index: index - 1 }) }] : []),
-    ...(index < count - 1 ? [{ label: 'Déplacer vers la droite', onClick: () => send({ t: 'room.move', id: room.id, index: index + 1 }) }] : []),
-    { separator: true },
-    { label: 'Supprimer le groupe', icon: 'trash', danger: true, onClick: () => send({ t: 'room.delete', id: room.id }) },
+    ...(regie ? [
+      { separator: true },
+      ...(index > 0 ? [{ label: 'Déplacer vers la gauche', onClick: () => send({ t: 'room.move', id: room.id, index: index - 1 }) }] : []),
+      ...(index < count - 1 ? [{ label: 'Déplacer vers la droite', onClick: () => send({ t: 'room.move', id: room.id, index: index + 1 }) }] : []),
+      { separator: true },
+      { label: 'Supprimer le groupe', icon: 'trash' as const, danger: true, onClick: () => send({ t: 'room.delete', id: room.id }) },
+    ] : []),
   ] : [];
   const muted = members.filter((id) => state.persons[id]?.micMuted).length;
+  // Like Discord: a double click on a group takes you into it (not on its buttons or settings).
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button, input, select, .details, .menu')) return;
+    join();
+  };
   return (
-    <section className={`room section${room ? '' : ' lobby'}${over ? ' over' : ''}`} aria-label={room ? room.name : 'Hors groupe'}>
+    <section className={`room section${room ? '' : ' lobby'}${over ? ' over' : ''}${here ? ' here' : ''}${canJoin ? ' joinable' : ''}`}
+      aria-label={room ? room.name : 'Hors groupe'} onDoubleClick={onDoubleClick}
+      title={canJoin ? (room ? 'Double-cliquez pour rejoindre ce groupe' : 'Double-cliquez pour sortir de votre groupe') : undefined}>
       <div className="section-title">
         {room ? <span className="swatch" style={{ background: PALETTE[room.color % PALETTE.length] }} /> : <Icon name="person" size={13} style={{ color: 'var(--tertiary)' }} />}
-        <span className="grow">
-          {room ? (
-            <EditableText value={room.name} disabled={!regie} onCommit={(name) => send({ t: 'room.update', id: room.id, patch: { name } })} />
-          ) : 'Hors groupe'}
-        </span>
+        <span className="grow">{room ? room.name : 'Hors groupe'}</span>
         <span className="count tnum">{members.length}{muted ? ` · ${muted} coupé${muted > 1 ? 's' : ''}` : ''}</span>
-        {room && regie && (
+        {room && here && <span className="pill small accent">Vous êtes ici</span>}
+        {canJoin && (
+          <button type="button" className="btn small" onClick={join}>{room ? 'Rejoindre' : 'Sortir du groupe'}</button>
+        )}
+        {room && (
           <button type="button" className="iconbtn" aria-label="Options du groupe" onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}>
             <Icon name="more" size={15} />
           </button>
@@ -424,11 +439,48 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
           ))}
         </SortableContext>
         {!members.length && (
-          <div className="empty">{room ? 'Glissez des personnes ici : elles s’entendront entre elles.' : 'Personne n’attend ici. Hors groupe, on n’entend personne.'}</div>
+          <div className="empty">
+            {room
+              ? canJoin ? 'Groupe vide : double-cliquez pour y entrer.' : 'Groupe vide : glissez des personnes ici, elles s’entendront entre elles.'
+              : 'Personne n’attend ici. Hors groupe, on n’entend personne.'}
+          </div>
         )}
       </div>
       {menu && <Menu anchor={menu} items={items} onClose={() => setMenu(null)} />}
     </section>
+  );
+}
+
+/** Naming a group: when opening one, and from its menu. */
+function RoomSheet({ room, count, joining, onClose }: { room: Room | null; count: number; joining: boolean; onClose: () => void }) {
+  const [name, setName] = useState(room?.name ?? '');
+  const placeholder = `Groupe ${count + 1}`;
+  const submit = () => {
+    if (room) {
+      if (name.trim() && name.trim() !== room.name) send({ t: 'room.update', id: room.id, patch: { name: name.trim() } });
+    } else send({ t: 'room.create', name: name.trim() || placeholder, join: joining });
+    onClose();
+  };
+  return (
+    <Sheet title={room ? 'Renommer le groupe' : 'Nouveau groupe'} narrow onClose={onClose} footer={
+      <>
+        <button type="button" className="btn" onClick={onClose}>Annuler</button>
+        <button type="button" className="btn primary" onClick={submit}>{room ? 'Enregistrer' : joining ? 'Créer et rejoindre' : 'Créer'}</button>
+      </>
+    }>
+      <form className="group" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <div className="row">
+          <span className="grow">Nom</span>
+          <input className="field wide" autoFocus value={name} maxLength={40} placeholder={placeholder}
+            onChange={(e) => setName(e.target.value)} aria-label="Nom du groupe" />
+        </div>
+      </form>
+      {!room && (
+        <p className="note">
+          {joining ? 'Vous y entrez directement. Les autres le rejoignent d’un double-clic.' : 'Tout le monde le rejoint d’un double-clic, ou y est glissé par la régie.'}
+        </p>
+      )}
+    </Sheet>
   );
 }
 

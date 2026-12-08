@@ -336,7 +336,7 @@ export function EditableText({ value, onCommit, disabled, className }: {
     );
   }
   return (
-    <span className={className} onDoubleClick={() => { if (!disabled) { setText(value); setEditing(true); } }}
+    <span className={className} onDoubleClick={(e) => { if (!disabled) { e.stopPropagation(); setText(value); setEditing(true); } }}
       title={disabled ? undefined : 'Double-cliquez pour renommer'}>
       {value}
     </span>

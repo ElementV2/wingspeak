@@ -806,3 +806,7 @@ button.row.link:hover { background: var(--hover); }
 .sheet-body > .message.tertiary { color: var(--tertiary); }
 .section > .note { margin-top: 0; }
 .select.boxed.nic { width: 220px; }
+.room.joinable > .section-title { border-radius: 6px; transition: background 0.12s; }
+.room.joinable > .section-title:hover { background: var(--hover); }
+.room.here .group { border-color: color-mix(in srgb, var(--accent) 45%, var(--group-border)); }
+.room .section-title .btn.small { height: 22px; }

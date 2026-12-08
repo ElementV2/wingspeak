@@ -291,14 +291,14 @@ export class Engine implements DriverHost {
         return this.changedState();
       }
       case 'room.create': {
-        this.requireRegie(a);
+        // Like Discord: anyone opens a group, and whoever opens it from their own seat goes in.
         const n = this.data.rooms.length;
-        const room: Room = { id: uid(), name: msg.name?.trim() || `Groupe ${n + 1}`, color: (n + 3) % PALETTE.length, members: [] };
+        const room: Room = { id: uid(), name: msg.name?.trim().slice(0, 40) || `Groupe ${n + 1}`, color: (n + 3) % PALETTE.length, members: [] };
         this.data.rooms.push(room);
+        if (msg.join && a.personId && this.data.persons[a.personId]) this.place(a.personId, room.id, Infinity);
         return this.changedState();
       }
       case 'room.update': {
-        this.requireRegie(a);
         const r = this.data.rooms.find((x) => x.id === msg.id);
         if (!r) throw new Error('Groupe introuvable');
         if (msg.patch.name !== undefined) r.name = msg.patch.name.trim().slice(0, 40) || r.name;
