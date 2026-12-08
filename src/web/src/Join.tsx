@@ -1,52 +1,59 @@
 import { useState } from 'react';
-import type { AppState, Strip } from '../../shared/types.ts';
+import type { AppState, Person, Strip } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity, useSnap } from './api.ts';
 import { Sheet } from './ui.tsx';
 
-const NEW = '__new__';
-const NOBODY = '';
-
 /**
- * Who is at this computer: their name, then either "me, with my mic and my ear" (they pick the
- * input of their microphone and the output that feeds their headphones), someone already set up,
- * or nobody in particular (régie, observer).
+ * Arriving on WingSpeak: pick your mic (the console input) and your ear (the bus in your
+ * headphones), that's all. A name is optional (the strip's name otherwise). Picking a mic that is
+ * already somebody's means "that's me" (same person on another device), so nobody is doubled.
  */
 export function Join({ state, onDone }: { state: AppState; onDone?: () => void }) {
   const con = useSnap((s) => s.console);
   const previous = getIdentity();
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  const [name, setName] = useState(previous?.name ?? (local ? 'Régie' : ''));
-  const people = Object.values(state.persons).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  const [who, setWho] = useState<string>(local && !previous ? NOBODY : NEW);
+  const people = Object.values(state.persons);
   const [mic, setMic] = useState('');
   const [ear, setEar] = useState('');
-  const [pin, setPin] = useState(previous?.pin ?? '');
-  const hasPin = state.settings.hasPin;
-  const owner = new Map<string, string>();
-  for (const p of people) {
-    if (p.mic) owner.set(p.mic, p.name);
-    if (p.ear) owner.set(p.ear, p.name);
-  }
+  const [name, setName] = useState('');
   const sources = con?.topology.sources ?? [];
   const mixes = con?.topology.mixes ?? [];
-  const isNew = who === NEW;
-  const ready = !isNew || (!!name.trim() && !!(mic || ear));
+  const micOwner = people.find((p) => mic && p.mic === mic);
+  const earOwner = people.find((p) => ear && p.ear === ear);
+  const me: Person | undefined = micOwner ?? (!mic ? earOwner : undefined);
+  const conflict = earOwner && (!me || earOwner.id !== me.id) && (mic || me)
+    ? `Cette écoute est déjà celle de ${earOwner.name}.`
+    : null;
+  const ready = !!(mic || ear) && !conflict;
+  const strip = sources.find((s) => s.id === mic) ?? mixes.find((s) => s.id === ear);
+  const autoName = me?.name ?? (strip ? strip.name || strip.label : '');
 
-  const submit = () => {
-    if (!ready) return;
-    const person = people.find((p) => p.id === who);
-    const finalName = name.trim() || person?.name || 'Invité';
-    setIdentity({ name: finalName, pin: pin.trim(), personId: person ? person.id : null });
-    if (isNew) send({ t: 'person.create', self: true, name: finalName, mic: mic || null, ear: ear || null });
+  const done = (personName: string, personId: string | null) => {
+    setIdentity({ name: personName, pin: previous?.pin ?? '', personId, participant: previous?.participant });
     onDone?.();
   };
 
-  const option = (st: Strip) => {
-    const taken = owner.get(st.id);
+  const submit = () => {
+    if (!ready) return;
+    const finalName = name.trim() || autoName || 'Invité';
+    if (me) {
+      // Somebody already set up with this mic (or this ear): this device becomes them.
+      done(me.name, me.id);
+      const patch: Partial<Person> = {};
+      if (ear && ear !== me.ear) patch.ear = ear;
+      if (name.trim() && name.trim() !== me.name) patch.name = name.trim();
+      if (Object.keys(patch).length) send({ t: 'person.update', id: me.id, patch });
+      return;
+    }
+    done(finalName, null);
+    send({ t: 'person.create', self: true, name: finalName, mic: mic || null, ear: ear || null });
+  };
+
+  const option = (st: Strip, field: 'mic' | 'ear') => {
+    const owner = people.find((p) => p[field] === st.id);
     const output = st.kind === 'bus' || st.kind === 'mtx';
     return (
-      <option key={st.id} value={st.id} disabled={!!taken}>
-        {`${st.label}${st.name ? ' · ' + st.name : ''}${output ? (st.stereo ? ' (stéréo)' : ' (mono)') : ''}${taken ? ' — ' + taken : ''}`}
+      <option key={st.id} value={st.id}>
+        {`${st.label}${st.name ? ' · ' + st.name : ''}${output ? (st.stereo ? ' (stéréo)' : ' (mono)') : ''}${owner ? ' — ' + owner.name : ''}`}
       </option>
     );
   };
@@ -58,74 +65,43 @@ export function Join({ state, onDone }: { state: AppState; onDone?: () => void }
       onClose={() => onDone?.()}
       footer={
         <>
+          <button type="button" className="btn ghost" onClick={() => done(previous?.name || 'Régie', null)}>
+            Je suis à la régie
+          </button>
+          <span className="spacer" />
           {onDone && <button type="button" className="btn" onClick={onDone}>Annuler</button>}
-          <button type="button" className="btn primary" disabled={!ready} onClick={submit}>Entrer</button>
+          <button type="button" className="btn primary" disabled={!ready} onClick={submit}>C’est parti</button>
         </>
       }
     >
       <form className="form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="group">
           <div className="row">
-            <span className="grow">Votre nom</span>
-            <input className="field wide" autoFocus value={name} maxLength={30} placeholder="Ex. Cadreur 1"
-              onChange={(e) => setName(e.target.value)} aria-label="Votre nom" />
-          </div>
-          <div className="row">
-            <span className="grow">Je suis</span>
-            <select className="select boxed wide" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Je suis">
-              <option value={NEW}>Nouvelle personne</option>
-              {people.length > 0 && (
-                <optgroup label="Déjà enregistré">
-                  {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </optgroup>
-              )}
-              <option value={NOBODY}>Régie ou observateur</option>
+            <span className="grow">Mon micro</span>
+            <select className="select boxed wide" autoFocus value={mic} onChange={(e) => setMic(e.target.value)} aria-label="Mon micro">
+              <option value="">Choisir…</option>
+              {sources.map((s) => option(s, 'mic'))}
             </select>
           </div>
+          <div className="row">
+            <span className="grow">Mon écoute</span>
+            <select className="select boxed wide" value={ear} onChange={(e) => setEar(e.target.value)} aria-label="Mon écoute">
+              <option value="">Choisir…</option>
+              {mixes.map((s) => option(s, 'ear'))}
+            </select>
+          </div>
+          <div className="row">
+            <span className="grow">Nom <span className="hint">(facultatif)</span></span>
+            <input className="field wide" value={name} maxLength={30} placeholder={autoName || 'Ex. Cadreur 1'}
+              onChange={(e) => setName(e.target.value)} aria-label="Nom" />
+          </div>
         </div>
-
-        {isNew && (
-          <div className="group">
-            <div className="row">
-              <div className="stack grow">
-                <span>Mon micro</span>
-                <span className="hint">Son entrée sur la console</span>
-              </div>
-              <select className="select boxed wide" value={mic} onChange={(e) => setMic(e.target.value)} aria-label="Mon micro">
-                <option value="">Aucun</option>
-                {sources.map(option)}
-              </select>
-            </div>
-            <div className="row">
-              <div className="stack grow">
-                <span>Mon écoute</span>
-                <span className="hint">Le bus de mon casque</span>
-              </div>
-              <select className="select boxed wide" value={ear} onChange={(e) => setEar(e.target.value)} aria-label="Mon écoute">
-                <option value="">Aucune</option>
-                {mixes.map(option)}
-              </select>
-            </div>
-          </div>
-        )}
-
-        {hasPin && (
-          <div className="group">
-            <div className="row">
-              <span className="grow">Code régie <span className="hint">(facultatif)</span></span>
-              <input className="field wide" type="password" inputMode="numeric" value={pin}
-                onChange={(e) => setPin(e.target.value)} aria-label="Code régie" />
-            </div>
-          </div>
-        )}
         <button type="submit" hidden />
       </form>
-      <p className="note">
-        {isNew
-          ? 'Ensuite, rejoignez un groupe : tout le monde dans le même groupe s’entend.'
-          : hasPin
-            ? 'Sans le code régie, vous pourrez couper votre micro, régler votre écoute et vous déplacer entre les groupes.'
-            : 'Aucun code régie n’est défini : tout le monde peut tout modifier.'}
+      <p className={`note${conflict ? ' error-text' : ''}`}>
+        {conflict ?? (me
+          ? `Ce micro est déjà enregistré : vous serez ${me.name}.`
+          : 'Le micro, c’est l’entrée de la console où il est branché ; l’écoute, le bus qui part dans votre casque.')}
       </p>
     </Sheet>
   );

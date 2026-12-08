@@ -6,7 +6,7 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { AppState, ClientPresence, ConsoleInfo, Person, Room, Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
-import { getIdentity, send, setIdentity, setPending, useIdentity, useSnap, type PendingLayout } from './api.ts';
+import { send, setPending, useIdentity, useSnap, type PendingLayout } from './api.ts';
 import { Avatar, PersonRow, type StripIndex } from './Person.tsx';
 import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
@@ -436,11 +436,10 @@ function MePanel({ me, state, strips, online, onJoin }: { me: Person | undefined
     return (
       <div className="group me-panel">
         <div className="who">
-          <div className="big">Qui êtes-vous ?</div>
-          <div className="secondary">Choisissez votre micro et votre écoute, ou retrouvez-vous dans la liste.</div>
+          <div className="big">Votre micro et votre écoute</div>
+          <div className="secondary">Choisissez-les pour couper votre micro, régler votre casque et rejoindre un groupe.</div>
         </div>
-        <WhoAmI state={state} />
-        <button type="button" className="btn primary" onClick={onJoin}>M’inscrire</button>
+        <button type="button" className="btn primary" onClick={onJoin}>Choisir</button>
       </div>
     );
   }
@@ -470,24 +469,8 @@ function MePanel({ me, state, strips, online, onJoin }: { me: Person | undefined
             onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />
         </div>
       )}
-      <button type="button" className="btn small ghost" onClick={() => setIdentityPerson(null)}>Changer</button>
+      <button type="button" className="btn small ghost" onClick={onJoin}>Changer</button>
     </div>
-  );
-}
-
-function setIdentityPerson(personId: string | null) {
-  const id = getIdentity();
-  if (id) setIdentity({ ...id, personId });
-}
-
-export function WhoAmI({ state }: { state: AppState }) {
-  const identity = useIdentity();
-  const people = Object.values(state.persons).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  return (
-    <select className="select boxed" aria-label="Je suis" value={identity?.personId ?? ''} onChange={(e) => setIdentityPerson(e.target.value || null)}>
-      <option value="">Choisir…</option>
-      {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-    </select>
   );
 }
 
