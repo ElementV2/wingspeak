@@ -3,7 +3,7 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { LISTEN_MUTE_DB, type ClientPresence, type Person, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
 import { send } from './api.ts';
-import { EditableText, Icon, Menu, Mute, DbSlider, Toggle, fmtDb, initials, type MenuItem } from './ui.tsx';
+import { EditableText, Icon, Menu, Mute, DbSlider, Toggle, fmtDb, initials, type IconName, type MenuItem } from './ui.tsx';
 
 export interface StripIndex {
   sources: Map<string, Strip>;
@@ -57,14 +57,27 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
   const editable = regie;
   const update = (patch: Partial<Person>) => send({ t: 'person.update', id: person.id, patch });
 
+  // As on Discord, the régie mutes people, it does not take their strips away.
+  // Cutting someone's ear (deafen) also cuts their mic; giving it back gives both back.
+  const deaf = !!ear?.muted;
   const menuItems: MenuItem[] = [
+    ...(person.mic ? [{
+      label: person.micMuted ? 'Rétablir le micro' : 'Couper le micro',
+      icon: (person.micMuted ? 'mic' : 'micOff') as IconName,
+      onClick: () => update({ micMuted: !person.micMuted }),
+    }] : []),
+    ...(ear ? [{
+      label: deaf ? 'Rétablir l’écoute' : 'Couper l’écoute',
+      icon: (deaf ? 'ear' : 'earOff') as IconName,
+      onClick: () => {
+        send({ t: 'mix.mute', id: ear.id, muted: !deaf });
+        if (person.mic && person.micMuted === deaf) update({ micMuted: !deaf });
+      },
+    }] : []),
+    { separator: true },
     { label: open ? 'Masquer les réglages' : 'Afficher les réglages', icon: 'chevron', onClick: () => setOpen(!open) },
-    { separator: true },
-    { swatches: { colors: PALETTE, onPick: (color) => update({ color }) } },
-    { separator: true },
-    ...(person.mic ? [{ label: 'Retirer le micro', icon: 'mic' as const, onClick: () => update({ mic: null }) }] : []),
-    ...(person.ear ? [{ label: 'Retirer l’écoute', icon: 'ear' as const, onClick: () => update({ ear: null }) }] : []),
     { label: 'Sortir du groupe', icon: 'person', onClick: () => send({ t: 'person.move', id: person.id, roomId: null, index: 1e9 }) },
+    { swatches: { colors: PALETTE, onPick: (color) => update({ color }) } },
     { separator: true },
     { label: 'Supprimer', icon: 'trash', danger: true, onClick: () => send({ t: 'person.delete', id: person.id }) },
   ];
