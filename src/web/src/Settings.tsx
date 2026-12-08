@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ConsoleKind, Preset, Settings as S } from '../../shared/types.ts';
-import { copyAddress, getIdentity, patchIdentity, send, setIdentity, subscribeLog, toast, updateSettings, useSnap } from './api.ts';
+import { getIdentity, patchIdentity, send, setIdentity, subscribeLog, toast, updateSettings, useSnap } from './api.ts';
 import { Icon, Segmented, Sheet, Toggle, consoleStatus, fmtClock, fmtDateTime } from './ui.tsx';
 import { LevelRow } from './Controls.tsx';
 import { UpdatePanel } from './Update.tsx';
@@ -207,22 +207,11 @@ export function PresetsTab() {
   );
 }
 
+/** The régie code. (The address to give out is in the launcher, next to the network card it belongs to.) */
 export function AccessTab({ hasPin }: { hasPin: boolean }) {
-  const urls = useSnap((s) => s.urls);
   const [pin, setPin] = useState('');
   return (
     <>
-      <div className="group">
-        {urls.map((u) => (
-          <div className="row" key={u}>
-            <span className="ico"><Icon name="link" size={14} /></span>
-            <span className="grow tnum selectable">{u}</span>
-            <button type="button" className="btn small" onClick={() => copyAddress(u)}><Icon name="copy" size={12} /> Copier</button>
-          </div>
-        ))}
-        {!urls.length && <div className="row secondary">Aucune carte réseau détectée.</div>}
-      </div>
-      <p className="note">Ouvrez une de ces adresses sur un téléphone ou un ordinateur du même réseau.</p>
       <form className="group" onSubmit={(e) => {
         e.preventDefault();
         updateSettings({ pin });

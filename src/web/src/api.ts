@@ -153,7 +153,7 @@ function onMessage(m: ServerMsg) {
         location.reload();
         return;
       }
-      set({ connected: true, everConnected: true, clientId: m.clientId, role: m.role, urls: m.urls });
+      set({ connected: true, everConnected: true, clientId: m.clientId, role: m.role });
       if (!LAUNCHER_TOKEN && identity?.pin && m.role !== 'regie') toast('error', 'Code régie incorrect');
       return;
     case 'state': {

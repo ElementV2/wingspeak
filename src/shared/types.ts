@@ -175,7 +175,7 @@ export type ClientMsg =
 
 /** Messages from the server to a browser. */
 export type ServerMsg =
-  | { t: 'welcome'; clientId: string; role: Role; urls: string[]; version: string }
+  | { t: 'welcome'; clientId: string; role: Role; version: string }
   | { t: 'state'; state: AppState }
   | { t: 'console'; info: ConsoleInfo; topology: Topology }
   | { t: 'presence'; clients: ClientPresence[] }

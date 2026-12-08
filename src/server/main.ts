@@ -233,7 +233,7 @@ function roleOf(c: Client): Role {
 
 /** Everything a browser needs after its hello (or after its role changed). */
 function welcome(c: Client) {
-  send(c, { t: 'welcome', clientId: c.id, role: c.role, urls: lanUrls(), version: VERSION });
+  send(c, { t: 'welcome', clientId: c.id, role: c.role, version: VERSION });
   send(c, { t: 'state', state: engine.appState() });
   send(c, { t: 'console', ...engine.consoleView() });
   if (c.role === 'regie') send(c, { t: 'scan', running: engine.scanning, results: engine.scanResults });
