@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { LISTEN_MUTE_DB, type ClientPresence, type Person, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
 import { send } from './api.ts';
@@ -45,10 +44,14 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
 }) {
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState<DOMRect | null>(null);
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: `p:${person.id}`,
-    disabled: !canDrag,
-  });
+  // Dragged to another group (no reordering: groups are alphabetical); a strip can be dropped on it.
+  const drag = useDraggable({ id: `p:${person.id}`, disabled: !canDrag });
+  const drop = useDroppable({ id: `p:${person.id}` });
+  const setNodeRef = (el: HTMLElement | null) => {
+    drag.setNodeRef(el);
+    drop.setNodeRef(el);
+  };
+  const { attributes, listeners, isDragging } = drag;
   const mic = person.mic ? strips.sources.get(person.mic) : undefined;
   const ear = person.ear ? strips.mixes.get(person.ear) : undefined;
   // Settings on the rows are the régie's tools. A participant sets everything in the panel at
@@ -72,7 +75,6 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
     <div
       ref={setNodeRef}
       className={`person${me ? ' me' : ''}${isDragging ? ' ghost' : ''}${dropTarget ? ' drop' : ''}${draggedBy ? ' locked' : ''}`}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
       {...attributes}
       {...listeners}
       aria-roledescription={canDrag ? 'personne déplaçable' : 'personne'}

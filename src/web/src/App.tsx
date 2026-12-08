@@ -1,12 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { LISTEN_MUTE_DB, type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
-import { send, setPending, useIdentity, useSnap, type PendingLayout } from './api.ts';
+import { send, useIdentity, useSnap } from './api.ts';
 import { Avatar, PersonRow, type StripIndex } from './Person.tsx';
 import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
@@ -17,8 +16,7 @@ import { Icon, Menu, Sheet, initials, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
 
-function baseLayout(state: AppState, pending: PendingLayout | null): Layout {
-  if (pending) return { lobby: pending.lobby, ...pending.rooms };
+function baseLayout(state: AppState): Layout {
   const l: Layout = { lobby: state.lobby };
   for (const r of state.rooms) l[r.id] = r.members;
   return l;
@@ -147,14 +145,12 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   onOptions: () => void;
   onJoin: () => void;
 }) {
-  const pending = useSnap((s) => s.pending);
   const presence = useSnap((s) => s.presence);
   const clientId = useSnap((s) => s.clientId);
-  const [drag, setDrag] = useState<{ layout: Layout; active: string } | null>(null);
+  const [active, setActive] = useState<string | null>(null);
   const [overPerson, setOverPerson] = useState<string | null>(null);
   const [overRoom, setOverRoom] = useState<string | null>(null);
-  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const layout = drag?.layout ?? baseLayout(state, pending);
+  const layout = useMemo(() => baseLayout(state), [state]);
   const online = info.status === 'online';
 
   const strips: StripIndex = useMemo(() => {
@@ -174,14 +170,13 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor),
   );
 
   const collision: CollisionDetection = (args) => {
     const hits = pointerWithin(args);
     const people = hits.filter((h) => String(h.id).startsWith('p:'));
     if (String(args.active.id).startsWith('s:')) return people.length ? people : hits;
-    if (people.length) return people;
     if (hits.length) return hits;
     return closestCorners(args);
   };
@@ -190,10 +185,11 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
 
   const onDragStart = (e: DragStartEvent) => {
     const id = String(e.active.id);
-    setDrag({ layout: structuredClone(baseLayout(state, pending)), active: id });
+    setActive(id);
     if (id.startsWith('p:')) send({ t: 'drag', personId: id.slice(2) });
   };
 
+  // Only moving someone to another group: inside a group people stay in alphabetical order.
   const onDragOver = (e: DragOverEvent) => {
     const a = String(e.active.id);
     const o = e.over ? String(e.over.id) : null;
@@ -202,23 +198,12 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
       setOverRoom(o?.startsWith('c:') ? o.slice(2) : null);
       return;
     }
-    if (!drag || !o) return;
-    const from = containerOf(drag.layout, a);
-    const to = containerOf(drag.layout, o);
-    setOverRoom(to);
-    if (!from || !to || from === to) return;
-    // Moving into another room: show it there right away.
-    const pid = a.slice(2);
-    const next = { ...drag.layout, [from]: drag.layout[from]!.filter((x) => x !== pid) };
-    const target = [...(drag.layout[to] ?? [])];
-    const at = o.startsWith('p:') ? target.indexOf(o.slice(2)) : target.length;
-    target.splice(at < 0 ? target.length : at, 0, pid);
-    next[to] = target;
-    setDrag({ ...drag, layout: next });
+    const to = o ? containerOf(layout, o) : null;
+    setOverRoom(to && to !== containerOf(layout, a) ? to : null);
   };
 
   const finish = () => {
-    setDrag(null);
+    setActive(null);
     setOverPerson(null);
     setOverRoom(null);
   };
@@ -237,30 +222,14 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
       return finish();
     }
     send({ t: 'drag', personId: null });
-    if (!drag || !o) return finish();
-    const pid = a.slice(2);
-    const to = containerOf(drag.layout, a);
-    if (!to) return finish();
-    let list = drag.layout[to]!;
-    if (o.startsWith('p:') && o !== a && list.includes(o.slice(2))) {
-      list = arrayMove(list, list.indexOf(pid), list.indexOf(o.slice(2)));
-    }
-    const final = { ...drag.layout, [to]: list };
-    const before = baseLayout(state, pending);
-    const unchanged = (before[to] ?? []).indexOf(pid) === list.indexOf(pid) && containerOf(before, a) === to;
-    if (!unchanged) {
-      send({ t: 'person.move', id: pid, roomId: to === 'lobby' ? null : to, index: list.indexOf(pid) });
-      const { lobby, ...rooms } = final;
-      setPending({ lobby: lobby ?? [], rooms });
-      // If the server refuses the move, its state never comes: forget the preview anyway.
-      if (pendingTimer.current) clearTimeout(pendingTimer.current);
-      pendingTimer.current = setTimeout(() => setPending(null), 1500);
-    }
+    const from = containerOf(layout, a);
+    const to = o ? containerOf(layout, o) : null;
+    if (to && to !== from) send({ t: 'person.move', id: a.slice(2), roomId: to === 'lobby' ? null : to, index: 1e9 });
     finish();
   };
 
-  const activePerson = drag?.active.startsWith('p:') ? state.persons[drag.active.slice(2)] : undefined;
-  const activeStrip = drag?.active.startsWith('s:') ? strips.sources.get(drag.active.slice(2)) ?? strips.mixes.get(drag.active.slice(2)) : undefined;
+  const activePerson = active?.startsWith('p:') ? state.persons[active.slice(2)] : undefined;
+  const activeStrip = active?.startsWith('s:') ? strips.sources.get(active.slice(2)) ?? strips.mixes.get(active.slice(2)) : undefined;
   const me = meId ? state.persons[meId] : undefined;
 
   const hearing = useHearing(state);
@@ -382,7 +351,9 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   const key = room?.id ?? 'lobby';
   const { setNodeRef } = useDroppable({ id: `c:${key}` });
   const [menu, setMenu] = useState<DOMRect | null>(null);
-  const members = (layout[key] ?? []).filter((id) => state.persons[id]);
+  // Alphabetical, like a Discord channel ("Cadreur 2" before "Cadreur 10").
+  const members = (layout[key] ?? []).filter((id) => state.persons[id])
+    .sort((x, y) => state.persons[x]!.name.localeCompare(state.persons[y]!.name, 'fr', { numeric: true, sensitivity: 'base' }));
   const here = !!meId && members.includes(meId);
   const myself = meId ? state.persons[meId] : undefined;
   const canJoin = !!meId && !!state.persons[meId] && !here;
@@ -422,14 +393,12 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
         )}
       </div>
       <div className="group" ref={setNodeRef}>
-        <SortableContext id={`c:${key}`} items={members.map((id) => `p:${id}`)} strategy={verticalListSortingStrategy}>
           {members.map((id) => (
             <PersonRow key={id} person={state.persons[id]!} hears={hearing.get(id)} strips={strips} regie={regie} me={id === meId}
               mine={myself && id !== meId ? myself.listen?.[id] ?? 0 : undefined}
               onContext={myself?.ear && id !== meId && state.persons[id]!.mic ? (x, y) => onUserVolume(id, x, y) : undefined}
               canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} online={online} />
           ))}
-        </SortableContext>
         {!members.length && (
           <div className="empty">
             {room

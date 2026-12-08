@@ -30,13 +30,6 @@ export interface Snap {
   log: LogLine[];
   update: UpdateInfo | null;
   toasts: Toast[];
-  /** Where a dropped person landed, shown until the server's state confirms it. */
-  pending: PendingLayout | null;
-}
-
-export interface PendingLayout {
-  rooms: Record<string, string[]>;
-  lobby: string[];
 }
 
 export interface Identity {
@@ -76,7 +69,6 @@ let snap: Snap = {
   log: [],
   update: null,
   toasts: [],
-  pending: null,
 };
 
 const listeners = new Set<() => void>();
@@ -156,7 +148,7 @@ function onMessage(m: ServerMsg) {
     case 'state': {
       // The person this browser claimed may have been deleted.
       if (identity?.personId && !m.state.persons[identity.personId]) setIdentity({ ...identity, personId: null });
-      set({ state: m.state, pending: null });
+      set({ state: m.state });
       return;
     }
     case 'console':
@@ -224,6 +216,3 @@ export function subscribeLog(on: boolean) {
   rawSend({ t: 'log.subscribe', on });
 }
 
-export function setPending(p: PendingLayout | null) {
-  set({ pending: p });
-}
