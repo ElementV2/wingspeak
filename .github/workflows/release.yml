@@ -1,0 +1,33 @@
+# Pushing a tag vX.Y.Z (equal to package.json's version) builds WingSpeak-Setup-X.Y.Z.exe and
+# publishes it as a GitHub release: the installed applications offer it at their next start.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Tag and package.json agree
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Le tag ${{ github.ref_name }} ne correspond pas à package.json ($v)" }
+      - run: bunx tsc --noEmit -p tsconfig.json
+      - run: bun test
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+      - run: bun run build
+        env:
+          ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/installer/WingSpeak-Setup-*.exe
+          generate_release_notes: true

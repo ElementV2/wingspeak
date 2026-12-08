@@ -1,0 +1,101 @@
+import dgram from 'node:dgram';
+import { decode, encode, type OscArg, type OscMessage } from './osc.ts';
+
+/**
+ * One UDP socket talking OSC to one console. Writes go through a priority queue ahead of reads,
+ * and a write to an address already waiting replaces it (a fader being dragged sends only its
+ * latest value). Messages leave in small bursts so the console is never flooded.
+ */
+export class OscLink {
+  private sock: dgram.Socket;
+  private high: { address: string; buf: Uint8Array }[] = [];
+  private low: Uint8Array[] = [];
+  private highIndex = new Map<string, number>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private closed = false;
+
+  constructor(
+    private host: string,
+    private port: number,
+    private onMessage: (m: OscMessage) => void,
+    private onError: (e: Error) => void,
+    private burst = 32,
+    private gapMs = 1,
+  ) {
+    this.sock = dgram.createSocket('udp4');
+    this.sock.on('message', (data) => {
+      const m = decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+      if (m) this.onMessage(m);
+    });
+    this.sock.on('error', (e) => this.onError(e));
+    this.sock.bind(0);
+  }
+
+  /** A change to the console: sent first, coalesced per address. */
+  write(address: string, args: OscArg[]) {
+    const buf = encode(address, args);
+    const at = this.highIndex.get(address);
+    if (at !== undefined && this.high[at]?.address === address) this.high[at] = { address, buf };
+    else {
+      this.highIndex.set(address, this.high.length);
+      this.high.push({ address, buf });
+    }
+    this.schedule();
+  }
+
+  /** A query or keep-alive: sent after pending writes. */
+  read(address: string, args: OscArg[] = []) {
+    this.low.push(encode(address, args));
+    this.schedule();
+  }
+
+  /** Sent right away, outside the queues (pings, so that round trips stay meaningful). */
+  now(address: string, args: OscArg[] = []) {
+    this.raw(encode(address, args));
+  }
+
+  get backlog() {
+    return this.high.length + this.low.length;
+  }
+
+  private raw(buf: Uint8Array) {
+    if (this.closed) return;
+    this.sock.send(buf, this.port, this.host, (e) => {
+      if (e) this.onError(e);
+    });
+  }
+
+  private schedule() {
+    if (this.timer || this.closed) return;
+    this.timer = setTimeout(() => this.flush(), 0);
+  }
+
+  private flush() {
+    this.timer = null;
+    let n = 0;
+    while (n < this.burst && this.high.length) {
+      this.raw(this.high.shift()!.buf);
+      n++;
+    }
+    if (!this.high.length) this.highIndex.clear();
+    else {
+      this.highIndex.clear();
+      this.high.forEach((h, k) => this.highIndex.set(h.address, k));
+    }
+    while (n < this.burst && this.low.length) {
+      this.raw(this.low.shift()!);
+      n++;
+    }
+    if (this.high.length || this.low.length) this.timer = setTimeout(() => this.flush(), this.gapMs);
+  }
+
+  close() {
+    this.closed = true;
+    if (this.timer) clearTimeout(this.timer);
+    try {
+      this.sock.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}

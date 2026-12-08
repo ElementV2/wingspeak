@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "wingspeak-server",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["--watch", "src/server/main.ts", "--dev"],
+      "port": 8080
+    },
+    {
+      "name": "wingspeak-web",
+      "runtimeExecutable": "bunx",
+      "runtimeArgs": ["vite", "--config", "src/web/vite.config.ts"],
+      "port": 5173
+    }
+  ]
+}

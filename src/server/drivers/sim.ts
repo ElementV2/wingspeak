@@ -1,0 +1,106 @@
+import type { SimModel, Strip, StripKind } from '../../shared/types.ts';
+import { WING_COLORS, x32Color } from '../../shared/colors.ts';
+import { Driver, sendKey, type DriverHost, type SendState } from './driver.ts';
+
+// A console in memory, shaped like a WING or an X32, to build and demo without hardware.
+
+const CREW = ['Réal', 'Cadreur 1', 'Cadreur 2', 'Cadreur 3', 'Cadreur 4', 'Truquiste', 'Son', 'Lumière',
+  'Plateau', 'Scripte', 'Présentateur', 'Invité 1', 'Invité 2', 'Producteur'];
+
+export class SimDriver extends Driver {
+  private sends = new Map<string, SendState>();
+  private timers: ReturnType<typeof setTimeout>[] = [];
+
+  constructor(host: DriverHost, private model: SimModel) {
+    super(host, 'sim', '127.0.0.1');
+    const wing = model === 'wing';
+    const color = (k: number) => (wing ? WING_COLORS[(k % 12) + 1]! : x32Color((k % 7) + 1));
+    const make = (kind: StripKind, count: number, label: string, named: (n: number) => string, stereo: (n: number) => boolean): Strip[] => {
+      const out: Strip[] = [];
+      for (let n = 1; n <= count; n++) {
+        const st = stereo(n);
+        if (!wing && st && n % 2 === 0) continue; // X32: a linked pair is one strip
+        out.push({
+          id: `${kind}:${n}`, kind, index: n, members: !wing && st ? [n, n + 1] : [n],
+          label: !wing && st ? `${label} ${n}-${n + 1}` : `${label} ${n}`,
+          name: named(n), color: named(n) ? color(n) : null, stereo: st, muted: false,
+          faderDb: kind === 'bus' || kind === 'mtx' ? 0 : null,
+        });
+      }
+      return out;
+    };
+    const crew = (n: number) => CREW[n - 1] ?? '';
+    const ear = (n: number) => (CREW[n - 1] ? `Ear ${CREW[n - 1]}` : '');
+    if (wing) {
+      this.topology = {
+        sources: [...make('ch', 40, 'Ch', (n) => (n === 15 ? 'Talkback' : n === 16 ? 'Playback' : crew(n)), (n) => n === 16),
+          ...make('aux', 8, 'Aux', (n) => (n === 1 ? 'Musique' : ''), (n) => n === 1)],
+        mixes: [...make('bus', 16, 'Bus', ear, (n) => n === 1 || n === 11 || n === 12),
+          ...make('mtx', 8, 'Mtx', (n) => (n === 1 ? 'Enregistreur' : ''), () => true)],
+      };
+    } else {
+      this.topology = {
+        sources: [...make('ch', 32, 'Ch', (n) => (n === 15 ? 'Talkback' : n === 31 ? 'Playback' : crew(n)), (n) => n >= 31),
+          ...make('aux', 8, 'Aux', (n) => (n === 1 ? 'Musique' : ''), (n) => n <= 2)],
+        mixes: make('bus', 16, 'Bus', (n) => (n === 15 ? 'Enregistreur' : ear(n)), (n) => n >= 15),
+      };
+    }
+  }
+
+  start() {
+    this.setInfo({ status: 'connecting', error: null });
+    this.host.log('info', `Simulateur ${this.model === 'wing' ? 'WING' : 'X32'} démarré`);
+    this.timers.push(setTimeout(() => {
+      this.setInfo({
+        status: 'online', model: this.model === 'wing' ? 'WING Compact (simulée)' : 'X32 (simulée)',
+        name: 'Simulateur', firmware: this.model === 'wing' ? '3.1.0' : '4.06', rttMs: 1,
+      });
+      this.changed('topology');
+    }, 250));
+    this.timers.push(setTimeout(() => this.setInfo({ ready: true }), 500));
+  }
+
+  stop() {
+    this.timers.forEach(clearTimeout);
+    this.setInfo({ status: 'off', ready: false });
+  }
+
+  refresh() {
+    this.changed('topology');
+    this.changed('sends');
+  }
+
+  getSend(src: Strip, mix: Strip): SendState {
+    return this.sends.get(sendKey(src.id, mix.id)) ?? { on: false, db: -144 };
+  }
+
+  setSend(src: Strip, mix: Strip, on: boolean, db: number) {
+    const key = sendKey(src.id, mix.id);
+    const prev = this.getSend(src, mix);
+    this.sends.set(key, { on, db: on ? db : prev.db });
+    this.host.log('out', `${src.label} → ${mix.label} : ${on ? `on ${db.toFixed(1)} dB` : 'off'}`);
+    this.changed('sends');
+  }
+
+  setMixMute(mix: Strip, muted: boolean) {
+    this.host.log('out', `${mix.label} : ${muted ? 'mute' : 'unmute'}`);
+    this.patchStrip(mix, { muted });
+  }
+
+  setMixFader(mix: Strip, db: number) {
+    this.host.log('out', `${mix.label} fader ${db.toFixed(1)} dB`);
+    this.patchStrip(mix, { faderDb: db });
+  }
+
+  prepareSend(src: Strip, mix: Strip) {
+    this.host.log('out', `${src.label} → ${mix.label} : PRE`);
+  }
+
+  /** Test hook: someone changes a send on the desk. */
+  deskChange(srcId: string, mixId: string, on: boolean) {
+    const key = sendKey(srcId, mixId);
+    this.sends.set(key, { ...this.sends.get(key), on });
+    this.host.log('in', `${srcId} → ${mixId} : ${on ? 'on' : 'off'} (console)`);
+    this.changed('sends');
+  }
+}

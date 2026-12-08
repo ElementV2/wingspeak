@@ -1,0 +1,208 @@
+import { useSyncExternalStore } from 'react';
+import type {
+  AppState, ClientMsg, ClientPresence, ConsoleInfo, LogLine, Role, ScanResult, ServerMsg, Topology, UpdateInfo,
+} from '../../shared/types.ts';
+
+export const APP_VERSION = __APP_VERSION__;
+
+export interface Toast {
+  id: number;
+  kind: 'info' | 'error';
+  text: string;
+}
+
+export interface Snap {
+  connected: boolean;
+  everConnected: boolean;
+  clientId: string | null;
+  role: Role;
+  urls: string[];
+  state: AppState | null;
+  console: { info: ConsoleInfo; topology: Topology } | null;
+  presence: ClientPresence[];
+  scan: { running: boolean; results: ScanResult[] };
+  log: LogLine[];
+  update: UpdateInfo | null;
+  toasts: Toast[];
+  /** Where a dropped person landed, shown until the server's state confirms it. */
+  pending: PendingLayout | null;
+}
+
+export interface PendingLayout {
+  rooms: Record<string, string[]>;
+  lobby: string[];
+}
+
+export interface Identity {
+  name: string;
+  pin: string;
+  personId: string | null;
+}
+
+const ID_KEY = 'wingspeak.identity';
+
+export function loadIdentity(): Identity | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(ID_KEY) || 'null');
+    return v && typeof v.name === 'string' ? { name: v.name, pin: v.pin ?? '', personId: v.personId ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+
+let identity: Identity | null = loadIdentity();
+
+let snap: Snap = {
+  connected: false,
+  everConnected: false,
+  clientId: null,
+  role: 'participant',
+  urls: [],
+  state: null,
+  console: null,
+  presence: [],
+  scan: { running: false, results: [] },
+  log: [],
+  update: null,
+  toasts: [],
+  pending: null,
+};
+
+const listeners = new Set<() => void>();
+function set(patch: Partial<Snap>) {
+  snap = { ...snap, ...patch };
+  for (const l of listeners) l();
+}
+
+export function useSnap<T>(sel: (s: Snap) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => sel(snap),
+  );
+}
+
+export const getSnap = () => snap;
+
+// ───────────── socket ─────────────
+
+let ws: WebSocket | null = null;
+let retry = 400;
+let wantsLog = false;
+
+function connect() {
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+  const sock = new WebSocket(url);
+  ws = sock;
+  sock.onopen = () => {
+    retry = 400;
+    hello();
+  };
+  sock.onmessage = (e) => onMessage(JSON.parse(e.data) as ServerMsg);
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    set({ connected: false });
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 1.6, 3000);
+  };
+}
+
+function hello() {
+  // Before the person introduced themselves, connect as a guest so the join sheet can list people.
+  const id = identity ?? { name: 'Invité', pin: '', personId: null };
+  rawSend({ t: 'hello', name: id.name, pin: id.pin || undefined, personId: id.personId });
+  if (wantsLog) rawSend({ t: 'log.subscribe', on: true });
+}
+
+function rawSend(m: ClientMsg) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+}
+
+let toastId = 0;
+export function toast(kind: Toast['kind'], text: string) {
+  const t = { id: ++toastId, kind, text };
+  set({ toasts: [...snap.toasts.slice(-3), t] });
+  setTimeout(() => set({ toasts: snap.toasts.filter((x) => x.id !== t.id) }), kind === 'error' ? 5000 : 3000);
+}
+
+function onMessage(m: ServerMsg) {
+  switch (m.t) {
+    case 'welcome':
+      // A new server version is running (after an update): take its interface.
+      if (m.version !== APP_VERSION && !import.meta.env.DEV) {
+        location.reload();
+        return;
+      }
+      set({ connected: true, everConnected: true, clientId: m.clientId, role: m.role, urls: m.urls });
+      if (identity?.pin && m.role !== 'regie') toast('error', 'Code régie incorrect');
+      return;
+    case 'state': {
+      // The person this browser claimed may have been deleted.
+      if (identity?.personId && !m.state.persons[identity.personId]) setIdentity({ ...identity, personId: null });
+      set({ state: m.state, pending: null });
+      return;
+    }
+    case 'console':
+      set({ console: { info: m.info, topology: m.topology } });
+      return;
+    case 'presence':
+      set({ presence: m.clients });
+      return;
+    case 'scan':
+      set({ scan: { running: m.running, results: m.results } });
+      return;
+    case 'log':
+      set({ log: (m.reset ? m.lines : [...snap.log, ...m.lines]).slice(-600) });
+      return;
+    case 'update':
+      set({ update: m.info });
+      return;
+    case 'toast':
+      toast(m.kind, m.text);
+      return;
+  }
+}
+
+export function start() {
+  connect();
+}
+
+export function send(m: ClientMsg) {
+  rawSend(m);
+}
+
+export function setIdentity(id: Identity) {
+  const changedAuth = !identity || identity.pin !== id.pin || identity.name !== id.name;
+  const changedPerson = identity?.personId !== id.personId;
+  identity = id;
+  localStorage.setItem(ID_KEY, JSON.stringify(id));
+  if (changedAuth) hello();
+  else if (changedPerson) rawSend({ t: 'claim', personId: id.personId });
+  for (const l of listeners) l();
+}
+
+export function getIdentity() {
+  return identity;
+}
+
+export function useIdentity() {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => identity,
+  );
+}
+
+export function subscribeLog(on: boolean) {
+  wantsLog = on;
+  if (on) set({ log: [] });
+  rawSend({ t: 'log.subscribe', on });
+}
+
+export function setPending(p: PendingLayout | null) {
+  set({ pending: p });
+}

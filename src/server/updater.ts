@@ -1,0 +1,171 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import type { UpdateInfo } from '../shared/types.ts';
+
+// Same scheme as FluxOMT: releases of this repository only, the installer is the asset named
+// WingSpeak-Setup-x.y.z.exe, checked against the size and SHA-256 GitHub publishes, then run with
+//   /SILENT /NORESTART /RELAUNCH=WingSpeak.exe
+// which closes WingSpeak, replaces its files and starts it again.
+
+const REPO = 'ElementV2/wingspeak';
+const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
+const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
+const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
+const EXE = 'WingSpeak.exe';
+
+interface Asset {
+  url: string;
+  size: number;
+  sha256: string | null;
+}
+
+export function compareVersions(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const pb = b.replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  for (let k = 0; k < Math.max(pa.length, pb.length, 3); k++) {
+    const d = (pa[k] ?? 0) - (pb[k] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+/** GitHub release notes are Markdown: keep the text, drop the syntax. */
+export function plainNotes(md: string): string {
+  return md
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((l) => l.replace(/^#{1,6}\s*/, '').replace(/^\s*[-*]\s+/, '• ').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function updateFolder() {
+  return path.join(os.tmpdir(), 'WingSpeak-Update');
+}
+
+export class Updater {
+  info: UpdateInfo;
+  private asset: Asset | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    current: string,
+    skipped: string | null,
+    private onChange: (info: UpdateInfo) => void,
+    private onInstalling: () => void,
+  ) {
+    this.info = {
+      current, stage: 'idle', latest: null, notes: '', page: null, progress: 0, error: null,
+      canInstall: Updater.installed(), skipped, checkedAt: null,
+    };
+    // Installers of past updates are not needed any more.
+    fs.rmSync(updateFolder(), { recursive: true, force: true });
+  }
+
+  /** Running the installed WingSpeak.exe (not bun, not a copy without its uninstaller). */
+  static installed(): boolean {
+    const exe = process.execPath;
+    if (path.basename(exe).toLowerCase() !== EXE.toLowerCase()) return false;
+    return fs.existsSync(path.join(path.dirname(exe), 'unins000.exe'));
+  }
+
+  private set(patch: Partial<UpdateInfo>) {
+    this.info = { ...this.info, ...patch };
+    this.onChange(this.info);
+  }
+
+  setAutomatic(on: boolean) {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (!on) return;
+    setTimeout(() => this.check(true), 4000);
+    this.timer = setInterval(() => this.check(true), 12 * 3600 * 1000);
+  }
+
+  skip(version: string | null) {
+    this.set({ skipped: version });
+  }
+
+  async check(quiet = false): Promise<void> {
+    if (this.info.stage === 'checking' || this.info.stage === 'downloading' || this.info.stage === 'installing') return;
+    this.set({ stage: 'checking', error: null });
+    try {
+      const res = await fetch(LATEST, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': `WingSpeak/${this.info.current}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.status === 404) {
+        this.set({ stage: 'uptodate', checkedAt: Date.now(), latest: null });
+        return;
+      }
+      if (!res.ok) throw new Error(`GitHub a répondu ${res.status}`);
+      const json = (await res.json()) as {
+        tag_name?: string; body?: string; html_url?: string;
+        assets?: { name: string; browser_download_url: string; size: number; digest?: string | null }[];
+      };
+      const latest = (json.tag_name ?? '').replace(/^v/i, '');
+      if (!latest) throw new Error('Version publiée illisible');
+      const a = json.assets?.find((x) =>
+        /^WingSpeak-Setup-.*\.exe$/i.test(x.name) && x.browser_download_url.startsWith(DOWNLOAD_PREFIX));
+      this.asset = a ? { url: a.browser_download_url, size: a.size, sha256: a.digest?.startsWith('sha256:') ? a.digest.slice(7).toLowerCase() : null } : null;
+      const page = json.html_url?.startsWith('https://github.com/') ? json.html_url : RELEASES_PAGE;
+      const newer = compareVersions(latest, this.info.current) > 0;
+      this.set({
+        stage: newer ? 'available' : 'uptodate',
+        latest,
+        notes: plainNotes(json.body ?? ''),
+        page,
+        checkedAt: Date.now(),
+        canInstall: Updater.installed() && !!this.asset,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      // An automatic check without Internet (a show network often has none) is not worth an error.
+      this.set({ stage: quiet ? 'idle' : 'error', error: `Recherche impossible : ${msg}`, checkedAt: quiet ? this.info.checkedAt : Date.now() });
+    }
+  }
+
+  async install(): Promise<void> {
+    if (this.info.stage !== 'available' || !this.asset || !this.info.latest) return;
+    if (!this.info.canInstall) {
+      this.set({ stage: 'error', error: 'Cette copie de WingSpeak ne peut pas se mettre à jour seule' });
+      return;
+    }
+    const asset = this.asset;
+    const version = this.info.latest;
+    this.set({ stage: 'downloading', progress: 0, error: null });
+    try {
+      const res = await fetch(asset.url, { headers: { 'User-Agent': `WingSpeak/${this.info.current}` }, redirect: 'follow' });
+      if (!res.ok || !res.body) throw new Error(`téléchargement refusé (${res.status})`);
+      const total = asset.size || Number(res.headers.get('content-length')) || 0;
+      const hasher = new Bun.CryptoHasher('sha256');
+      const chunks: Uint8Array[] = [];
+      let done = 0;
+      let lastReport = 0;
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        chunks.push(chunk);
+        hasher.update(chunk);
+        done += chunk.length;
+        if (total && Date.now() - lastReport > 200) {
+          lastReport = Date.now();
+          this.set({ progress: Math.min(1, done / total) });
+        }
+      }
+      if (asset.size && done !== asset.size) throw new Error('le fichier reçu est incomplet');
+      if (asset.sha256 && hasher.digest('hex') !== asset.sha256) throw new Error('le fichier reçu ne correspond pas à celui qui a été publié');
+      const folder = updateFolder();
+      fs.mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, `WingSpeak-Setup-${version}.exe`);
+      fs.writeFileSync(file, Buffer.concat(chunks));
+      this.set({ stage: 'installing', progress: 1 });
+      const child = spawn(file, ['/SILENT', '/NORESTART', `/RELAUNCH=${EXE}`], { detached: true, stdio: 'ignore' });
+      child.unref();
+      this.onInstalling();
+    } catch (e) {
+      this.set({ stage: 'error', error: `La mise à jour a échoué : ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+}

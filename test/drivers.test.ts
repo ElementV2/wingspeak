@@ -1,0 +1,185 @@
+// The real WING and X32 drivers against fake consoles on localhost that answer the way the
+// protocol documents say, to check paths, value formats, stereo pairs and parsing end to end.
+import { afterEach, expect, test } from 'bun:test';
+import dgram from 'node:dgram';
+import { decode, describe, encode, f, i, s, type OscArg } from '../src/server/osc.ts';
+import { WingDriver } from '../src/server/drivers/wing.ts';
+import { X32Driver } from '../src/server/drivers/x32.ts';
+import type { Driver, DriverHost } from '../src/server/drivers/driver.ts';
+import { WING_COLORS } from '../src/shared/colors.ts';
+
+const host: DriverHost = { changed() {}, log() {} };
+const cleanup: (() => void)[] = [];
+afterEach(() => cleanup.splice(0).forEach((c) => c()));
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(cond: () => boolean, ms = 8000) {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error('timeout');
+    await wait(20);
+  }
+}
+
+interface Fake {
+  port: number;
+  writes: string[];
+  push(address: string, args: OscArg[]): void;
+}
+
+function fakeConsole(answer: (address: string, args: OscArg[]) => [string, OscArg[]] | null | 'set'): Promise<Fake> {
+  return new Promise((resolve) => {
+    const sock = dgram.createSocket('udp4');
+    const writes: string[] = [];
+    let client: dgram.RemoteInfo | null = null;
+    sock.on('message', (data, r) => {
+      client = r;
+      const m = decode(new Uint8Array(data));
+      if (!m) return;
+      const out = answer(m.address, m.args);
+      if (out === 'set') writes.push(describe(m));
+      else if (out) sock.send(encode(out[0], out[1]), r.port, r.address);
+    });
+    sock.bind(0, '127.0.0.1', () => {
+      cleanup.push(() => sock.close());
+      resolve({
+        port: (sock.address() as { port: number }).port,
+        writes,
+        push: (address, args) => client && sock.send(encode(address, args), client.port, client.address),
+      });
+    });
+  });
+}
+
+function start(d: Driver) {
+  d.start();
+  cleanup.push(() => d.stop());
+  return d;
+}
+
+test('WING: identity, names, mono/stereo, node dumps and writes', async () => {
+  const fake = await fakeConsole((a, args) => {
+    if (a === '/?') return ['/?', [s('WING,127.0.0.1,Studio,wing-compact,S123,3.0.6')]];
+    let r = /^\/(ch|aux)\/(\d+)\/send$/.exec(a);
+    if (r && args[0]?.value === '*') {
+      const parts: string[] = [];
+      for (let b = 1; b <= 16; b++) {
+        const on = r[1] === 'ch' && r[2] === '1' && b === 2 ? 1 : 0;
+        parts.push(`${b > 1 ? '.' : ''}${b}.on=${on},lvl=${on ? '-6.0' : '-oo'},pon=0,mode=PRE,plink=0,pan=0`);
+      }
+      for (let m = 1; m <= 8; m++) parts.push(`.MX${m}.on=0,lvl=-oo,pon=0,mode=PRE,plink=0,pan=0`);
+      return [a, [s(parts.join(','))]];
+    }
+    if (args.length) return 'set';
+    r = /^\/(ch|aux|bus|mtx)\/(\d+)\/(.+)$/.exec(a);
+    if (!r) return null;
+    const [, kind, n, leaf] = r;
+    switch (leaf) {
+      case 'name': return [a, [s(kind === 'ch' && n === '1' ? 'Réal' : '')]];
+      case 'col': return [a, [s('3'), f(0.25), i(3)]];
+      case 'mute': return [a, [s('0'), f(0), i(0)]];
+      case 'busmono': return [a, [s(n === '2' ? '1' : '0'), f(n === '2' ? 1 : 0), i(n === '2' ? 1 : 0)]];
+      case 'fdr': return [a, [s('-3.0'), f(0.675), f(-3)]];
+      case 'in/set/$mode': return [a, [s(n === '16' ? 'ST' : 'M')]];
+    }
+    return null;
+  });
+  const d = start(new WingDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port }));
+  await until(() => d.info.ready);
+  expect(d.info.model).toBe('WING Compact');
+  expect(d.info.firmware).toBe('3.0.6');
+  await until(() => d.source('ch:1')!.name === 'Réal');
+  expect(d.source('ch:1')!.color).toBe(WING_COLORS[3]!);
+  expect(d.source('ch:16')!.stereo).toBe(true);
+  expect(d.mix('bus:2')!.stereo).toBe(false);
+  expect(d.mix('bus:1')!.stereo).toBe(true);
+  expect(d.mix('bus:1')!.faderDb).toBe(-3);
+  expect(d.getSend(d.source('ch:1')!, d.mix('bus:2')!)).toEqual({ on: true, db: -6 });
+  expect(d.getSend(d.source('ch:1')!, d.mix('mtx:1')!)).toEqual({ on: false, db: -144 });
+
+  d.setSend(d.source('ch:3')!, d.mix('mtx:2')!, true, -3);
+  d.setSend(d.source('aux:1')!, d.mix('bus:5')!, false, 0);
+  d.setMixMute(d.mix('bus:4')!, true);
+  d.setMixFader(d.mix('bus:4')!, -10);
+  d.prepareSend(d.source('ch:3')!, d.mix('bus:7')!);
+  await until(() => fake.writes.length >= 6);
+  expect(fake.writes).toEqual([
+    '/ch/3/send/MX2/lvl -3',
+    '/ch/3/send/MX2/on 1',
+    '/aux/1/send/5/on 0',
+    '/bus/4/mute 1',
+    '/bus/4/fdr -10',
+    '/ch/3/send/7/mode "PRE"',
+  ]);
+
+  // An event from the desk (subscription format: a single typed value)
+  fake.push('/ch/2/send/1/on', [i(1)]);
+  await until(() => d.getSend(d.source('ch:2')!, d.mix('bus:1')!).on === true);
+});
+
+test('X32: identity, linked pairs, level law, writes and /xremote pushes', async () => {
+  const state = new Map<string, OscArg>([
+    ['/config/chlink/1-2', i(1)],
+    ['/config/buslink/3-4', i(1)],
+    ['/ch/01/config/name', s('Réal')],
+    ['/ch/01/config/color', i(4)],
+    ['/bus/03/config/name', s('Ear Réal')],
+    ['/ch/05/mix/03/on', i(1)],
+    ['/ch/05/mix/03/level', f(0.75)],
+  ]);
+  const fake = await fakeConsole((a, args) => {
+    if (a === '/xinfo') return ['/xinfo', [s('127.0.0.1'), s('X32-Test'), s('X32C'), s('4.06')]];
+    if (a === '/xremote') return null;
+    if (args.length) {
+      state.set(a, args[0]!);
+      return 'set';
+    }
+    const known = state.get(a);
+    if (known) return [a, [known]];
+    if (a.endsWith('/name')) return [a, [s('')]];
+    if (a.endsWith('/color') || /link/.test(a)) return [a, [i(0)]];
+    if (a.endsWith('/mix/on')) return [a, [i(1)]];
+    if (/\/mix\/\d\d\/on$/.test(a)) return [a, [i(0)]];
+    if (a.endsWith('/level')) return [a, [f(0)]];
+    if (a.endsWith('/fader')) return [a, [f(0.75)]];
+    return null;
+  });
+  const d = start(new X32Driver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port }));
+  await until(() => d.info.ready);
+  expect(d.info.model).toBe('X32 Compact');
+  await until(() => d.source('ch:1')?.stereo === true && d.mix('bus:3')?.stereo === true);
+  const ch1 = d.source('ch:1')!;
+  expect(ch1.label).toBe('Ch 1-2');
+  expect(ch1.members).toEqual([1, 2]);
+  expect(ch1.name).toBe('Réal');
+  expect(d.source('ch:2')).toBeUndefined();
+  expect(d.mix('bus:3')!.label).toBe('Bus 3-4');
+  expect(d.mix('bus:4')).toBeUndefined();
+  expect(d.mix('bus:1')!.faderDb).toBeCloseTo(0);
+  expect(d.topology.mixes.length).toBe(15);
+  const s5 = d.getSend(d.source('ch:5')!, d.mix('bus:3')!);
+  expect(s5.on).toBe(true);
+  expect(s5.db).toBeCloseTo(0);
+
+  fake.writes.length = 0;
+  d.setSend(ch1, d.mix('bus:3')!, true, 0);
+  d.setSend(d.source('aux:1')!, d.mix('bus:16')!, false, 0);
+  d.setMixMute(d.mix('bus:3')!, true);
+  await until(() => fake.writes.length >= 7);
+  expect(fake.writes).toEqual([
+    '/ch/01/mix/03/level 0.75',
+    '/ch/01/mix/03/on 1',
+    '/ch/02/mix/03/level 0.75',
+    '/ch/02/mix/03/on 1',
+    '/auxin/01/mix/16/on 0',
+    '/bus/03/mix/on 0',
+    '/bus/04/mix/on 0',
+  ]);
+
+  // A change made on the desk, pushed because of /xremote
+  fake.push('/ch/07/mix/01/on', [i(1)]);
+  await until(() => d.getSend(d.source('ch:7')!, d.mix('bus:1')!).on === true);
+  // Linking buses on the desk merges them into one mix
+  fake.push('/config/buslink/1-2', [i(1)]);
+  await until(() => d.mix('bus:1')?.stereo === true && !d.mix('bus:2'));
+}, 15000);

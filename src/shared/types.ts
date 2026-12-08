@@ -1,0 +1,170 @@
+// Types shared by the server and the web interface.
+
+/** Which family of console the server drives. */
+export type ConsoleKind = 'wing' | 'x32' | 'sim';
+export type SimModel = 'wing' | 'x32';
+
+export type StripKind = 'ch' | 'aux' | 'bus' | 'mtx';
+
+/**
+ * One console strip as the app sees it. A linked pair on X32 (channels 1-2, buses 3-4)
+ * is a single stereo strip whose id is the odd member's.
+ */
+export interface Strip {
+  id: string;            // "ch:1", "aux:3", "bus:5", "mtx:2"
+  kind: StripKind;
+  index: number;         // first physical index
+  members: number[];     // physical indexes (two for an X32 linked pair)
+  label: string;         // "Ch 1", "Bus 3-4", "Mtx 2"
+  name: string;          // name typed on the console, may be empty
+  color: string | null;  // css colour, null = no colour
+  stereo: boolean;
+  muted: boolean;
+  faderDb: number | null; // outputs only
+}
+
+export interface Topology {
+  sources: Strip[]; // inputs that can talk (channels, aux)
+  mixes: Strip[];   // outputs that can be listened to (buses, matrices)
+}
+
+export type ConsoleStatus = 'off' | 'connecting' | 'online' | 'lost';
+
+export interface ConsoleInfo {
+  status: ConsoleStatus;
+  kind: ConsoleKind;
+  model: string;     // "WING Compact", "X32", "M32"…
+  name: string;      // console name set by the user
+  ip: string;
+  firmware: string;
+  ready: boolean;    // first full read finished
+  rttMs: number | null;
+  error: string | null;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  color: number;        // index in the app palette
+  mic: string | null;   // source strip id
+  ear: string | null;   // mix strip id
+  micMuted: boolean;    // nobody hears this mic (sends off, the channel itself is untouched)
+  hearSelf: boolean;    // their own mic in their own ear
+  broadcast: boolean;   // heard in every room
+  micDb: number;        // level of this mic in the ears of the others
+}
+
+export interface Room {
+  id: string;
+  name: string;
+  color: number;
+  members: string[]; // person ids, in display order
+}
+
+export interface Settings {
+  consoleKind: ConsoleKind;
+  simModel: SimModel;
+  ip: string;
+  hearSelfDefault: boolean;
+  defaultMicDb: number;
+  enforce: boolean;           // put managed sends back when someone changes them on the desk
+  wingSubscribe: boolean;     // instant feedback on WING, takes the single OSC subscription
+  autoUpdate: boolean;        // look for a new release when the app starts
+  hasPin: boolean;            // read-only view of the régie PIN
+}
+
+export type UpdateStage = 'idle' | 'checking' | 'uptodate' | 'available' | 'downloading' | 'installing' | 'error';
+
+export interface UpdateInfo {
+  current: string;
+  stage: UpdateStage;
+  latest: string | null;
+  notes: string;           // release notes, plain text
+  page: string | null;     // GitHub release page
+  progress: number;        // 0..1 while downloading
+  error: string | null;
+  canInstall: boolean;     // false when running from sources (no installer to replace)
+  skipped: string | null;  // version the régie chose to ignore
+  checkedAt: number | null;
+}
+
+export interface Preset {
+  id: string;
+  name: string;
+  savedAt: number;
+}
+
+export interface AppState {
+  rooms: Room[];
+  lobby: string[]; // persons in no room, display order
+  persons: Record<string, Person>;
+  settings: Settings;
+  presets: Preset[];
+}
+
+export type Role = 'regie' | 'participant';
+
+export interface ClientPresence {
+  id: string;
+  name: string;
+  role: Role;
+  personId: string | null; // "who I am", for participants
+  dragging: string | null; // person id being dragged
+}
+
+export interface ScanResult {
+  kind: 'wing' | 'x32';
+  ip: string;
+  name: string;
+  model: string;
+  firmware: string;
+}
+
+export interface LogLine {
+  t: number;
+  dir: 'out' | 'in' | 'info' | 'error';
+  text: string;
+}
+
+/** Messages from a browser to the server. */
+export type ClientMsg =
+  | { t: 'hello'; name: string; pin?: string; personId?: string | null }
+  | { t: 'claim'; personId: string | null }
+  | { t: 'drag'; personId: string | null }
+  | { t: 'person.create'; name?: string; mic?: string | null; ear?: string | null; roomId?: string | null; index?: number }
+  | { t: 'person.update'; id: string; patch: Partial<Omit<Person, 'id'>> }
+  | { t: 'person.delete'; id: string }
+  | { t: 'person.move'; id: string; roomId: string | null; index: number }
+  | { t: 'room.create'; name?: string }
+  | { t: 'room.update'; id: string; patch: Partial<Pick<Room, 'name' | 'color'>> }
+  | { t: 'room.delete'; id: string }
+  | { t: 'room.move'; id: string; index: number }
+  | { t: 'mix.fader'; id: string; db: number }
+  | { t: 'mix.mute'; id: string; muted: boolean }
+  | { t: 'settings.update'; patch: Partial<Omit<Settings, 'hasPin'>> & { pin?: string } }
+  | { t: 'console.scan' }
+  | { t: 'console.reconnect' }
+  | { t: 'console.prepare' }
+  | { t: 'auto.persons' }
+  | { t: 'preset.save'; name: string }
+  | { t: 'preset.load'; id: string }
+  | { t: 'preset.delete'; id: string }
+  | { t: 'log.subscribe'; on: boolean }
+  | { t: 'update.check' }
+  | { t: 'update.install' }
+  | { t: 'update.skip' }
+  | { t: 'server.quit' };
+
+/** Messages from the server to a browser. */
+export type ServerMsg =
+  | { t: 'welcome'; clientId: string; role: Role; urls: string[]; version: string }
+  | { t: 'state'; state: AppState }
+  | { t: 'console'; info: ConsoleInfo; topology: Topology }
+  | { t: 'presence'; clients: ClientPresence[] }
+  | { t: 'scan'; running: boolean; results: ScanResult[] }
+  | { t: 'log'; lines: LogLine[]; reset?: boolean }
+  | { t: 'update'; info: UpdateInfo }
+  | { t: 'toast'; kind: 'info' | 'error'; text: string };
+
+export const MIN_DB = -144;
+export const MAX_SEND_DB = 10;

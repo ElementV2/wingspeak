@@ -1,0 +1,336 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+
+// ───────────── icons (SF Symbols–like strokes) ─────────────
+
+const paths = {
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z M5.5 11a6.5 6.5 0 0 0 13 0 M12 17.5V21',
+  micOff: 'M15 9.5V6a3 3 0 0 0-5.7-1.3 M9 9v3a3 3 0 0 0 4.9 2.3 M5.5 11a6.5 6.5 0 0 0 10.6 5.1 M18.4 12.5a6.4 6.4 0 0 0 .1-1.5 M12 17.5V21 M4 4l16 16',
+  ear: 'M4 14v-2a8 8 0 0 1 16 0v2 M4 14a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2v-3Z M20 14a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2v-3Z',
+  speaker: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z',
+  speakerX: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9.5l5 5 M20.5 9.5l-5 5',
+  speakerWave: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9a4.2 4.2 0 0 1 0 6 M18 6.5a7.8 7.8 0 0 1 0 11',
+  broadcast: 'M3.5 10v4h3l7 4.5v-13l-7 4.5z M17 9.5a3.5 3.5 0 0 1 0 5 M19.5 7a7 7 0 0 1 0 10',
+  self: 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z M4.5 20a7.5 7.5 0 0 1 15 0',
+  gear: 'M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z M19.4 13.5l1.6 1-1.8 3.1-1.8-.6a7.5 7.5 0 0 1-2 1.2l-.4 1.8H11l-.4-1.8a7.5 7.5 0 0 1-2-1.2l-1.8.6L5 14.5l1.4-1a7.6 7.6 0 0 1 0-3L5 9.5l1.8-3.1 1.8.6a7.5 7.5 0 0 1 2-1.2L11 4h3.6l.4 1.8a7.5 7.5 0 0 1 2 1.2l1.8-.6 1.8 3.1-1.4 1a7.6 7.6 0 0 1 0 3Z',
+  plus: 'M12 5v14 M5 12h14',
+  more: 'M6 12h.01 M12 12h.01 M18 12h.01',
+  chevron: 'M9 6l6 6-6 6',
+  search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13Z M15.5 15.5 20 20',
+  trash: 'M5 7h14 M10 7V5h4v2 M7 7l1 12h8l1-12',
+  wand: 'M5 19 15 9 M14 5l1 2 2 1-2 1-1 2-1-2-2-1 2-1z M18.5 12.5l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5z',
+  copy: 'M9 9h10v10H9z M5 15V5h10',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  person: 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z M4.5 20a7.5 7.5 0 0 1 15 0',
+  lock: 'M7 11V8a5 5 0 0 1 10 0v3 M5.5 11h13v9h-13z',
+  close: 'M6 6l12 12 M18 6 6 18',
+  download: 'M12 4v11 M7.5 10.5 12 15l4.5-4.5 M5 19h14',
+  power: 'M12 4v8 M7 6.5a7 7 0 1 0 10 0',
+  grip: 'M9 7h.01 M15 7h.01 M9 12h.01 M15 12h.01 M9 17h.01 M15 17h.01',
+} as const;
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, size = 16, stroke = 1.8, style }: { name: IconName; size?: number; stroke?: number; style?: CSSProperties }) {
+  const dots = name === 'more' || name === 'grip';
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={dots ? 3.2 : stroke}
+      strokeLinecap="round" strokeLinejoin="round" style={style} aria-hidden>
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+// ───────────── formatting ─────────────
+
+const nf1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export function fmtDb(db: number | null | undefined): string {
+  if (db === null || db === undefined) return '—';
+  if (db <= -90) return '−∞ dB';
+  const v = nf1.format(Math.abs(db) < 0.05 ? 0 : db).replace('-', '−');
+  return `${db > 0.05 ? '+' : ''}${v} dB`;
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  const a = parts[0]![0] ?? '';
+  const b = parts.length > 1 ? parts[parts.length - 1]![0] ?? '' : parts[0]![1] ?? '';
+  return (a + b).toUpperCase();
+}
+
+// ───────────── controls ─────────────
+
+export function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled}
+      className={`toggle${on ? ' on' : ''}`} onClick={() => onChange(!on)} />
+  );
+}
+
+/**
+ * The FluxOMT slider. The value lives here while dragging and goes out at most every 40 ms,
+ * then once more on release, so a fader drag stays smooth without flooding the console.
+ */
+export function Slider({ value, min, max, onChange, disabled, label, curve = 'linear', format }: {
+  value: number;
+  min: number;
+  max: number;
+  onChange: (v: number, final: boolean) => void;
+  disabled?: boolean;
+  label: string;
+  curve?: 'linear' | 'fader';
+  format?: (v: number) => string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [local, setLocal] = useState<number | null>(null);
+  const dragging = useRef(false);
+  const last = useRef(0);
+  const shown = local ?? value;
+  // After release the released value stays shown until the server confirms it (or 1 s passes).
+  useEffect(() => {
+    if (!dragging.current) setLocal(null);
+  }, [value]);
+  useEffect(() => {
+    if (local === null || dragging.current) return;
+    const t = setTimeout(() => setLocal(null), 1000);
+    return () => clearTimeout(t);
+  }, [local]);
+  // "fader": more travel near 0 dB, like a console fader (−∞ is the far left).
+  const toPos = (v: number) => {
+    if (curve === 'linear') return (v - min) / (max - min);
+    if (v <= min) return 0;
+    const t = (v - min) / (max - min);
+    return Math.pow(t, 2.2);
+  };
+  const fromPos = (p: number) => {
+    p = Math.max(0, Math.min(1, p));
+    if (curve === 'linear') return min + p * (max - min);
+    return min + Math.pow(p, 1 / 2.2) * (max - min);
+  };
+  const snap = (v: number) => {
+    const r = Math.round(v * 2) / 2;
+    return Math.abs(r) < 0.75 ? 0 : r; // a little magnet at 0 dB
+  };
+  const at = (clientX: number) => {
+    const r = ref.current!.getBoundingClientRect();
+    return snap(fromPos((clientX - r.left) / r.width));
+  };
+  const emit = (v: number, final: boolean) => {
+    const now = performance.now();
+    if (final || now - last.current > 40) {
+      last.current = now;
+      onChange(v, final);
+    }
+  };
+  const pos = Math.max(0, Math.min(1, toPos(shown))) * 100;
+  return (
+    <div
+      ref={ref}
+      className={`slider${disabled ? ' disabled' : ''}`}
+      role="slider"
+      tabIndex={disabled ? -1 : 0}
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={Math.round(shown * 10) / 10}
+      aria-valuetext={format ? format(shown) : String(shown)}
+      onPointerDown={(e) => {
+        if (disabled || e.button !== 0) return;
+        e.stopPropagation();
+        (e.target as Element).setPointerCapture?.(e.pointerId);
+        dragging.current = true;
+        const v = at(e.clientX);
+        setLocal(v);
+        emit(v, false);
+      }}
+      onPointerMove={(e) => {
+        if (!dragging.current) return;
+        const v = at(e.clientX);
+        setLocal(v);
+        emit(v, false);
+      }}
+      onPointerUp={(e) => {
+        if (!dragging.current) return;
+        dragging.current = false;
+        const v = at(e.clientX);
+        setLocal(v);
+        onChange(v, true);
+      }}
+      onPointerCancel={() => {
+        dragging.current = false;
+        setLocal(null);
+      }}
+      onDoubleClick={() => !disabled && onChange(0, true)}
+      onKeyDown={(e) => {
+        if (disabled) return;
+        const step = e.shiftKey ? 6 : 1;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') onChange(Math.min(max, shown + step), true);
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') onChange(Math.max(min, shown - step), true);
+        else return;
+        e.preventDefault();
+      }}
+    >
+      <div className="track" />
+      <div className="fill" style={{ width: `${pos}%` }} />
+      <div className="knob" style={{ left: `${pos}%` }} />
+    </div>
+  );
+}
+
+export function Mute({ on, onClick, label, big, icon = 'speaker', disabled }: {
+  on: boolean;
+  onClick: () => void;
+  label: string;
+  big?: boolean;
+  icon?: 'speaker' | 'mic';
+  disabled?: boolean;
+}) {
+  const name: IconName = icon === 'mic' ? (on ? 'micOff' : 'mic') : on ? 'speakerX' : 'speakerWave';
+  return (
+    <button type="button" className={`mute${on ? ' on' : ''}${big ? ' big' : ''}`} aria-pressed={on} aria-label={label}
+      title={label} onClick={onClick} disabled={disabled} onPointerDown={(e) => e.stopPropagation()}>
+      <Icon name={name} size={big ? 20 : 15} stroke={2} />
+    </button>
+  );
+}
+
+export function Segmented<T extends string>({ value, options, onChange, label }: {
+  value: T;
+  options: [T, string][];
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button key={v} type="button" role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Sheet({ title, children, footer, onClose, narrow, head }: {
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  onClose: () => void;
+  narrow?: boolean;
+  head?: ReactNode;
+}) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return createPortal(
+    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`sheet${narrow ? ' narrow' : ''}`} role="dialog" aria-modal aria-label={title}>
+        <div className="sheet-head">
+          <div>{title}</div>
+          {head}
+        </div>
+        <div className="sheet-body">{children}</div>
+        {footer && <div className="sheet-foot">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export interface MenuItem {
+  label?: string;
+  icon?: IconName;
+  danger?: boolean;
+  onClick?: () => void;
+  separator?: boolean;
+  swatches?: { colors: string[]; onPick: (i: number) => void };
+}
+
+/** A small macOS-style menu anchored under an element. */
+export function Menu({ anchor, items, onClose }: { anchor: DOMRect; items: MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: anchor.left, top: anchor.bottom + 4 });
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    let left = Math.min(anchor.right - r.width, window.innerWidth - r.width - 8);
+    left = Math.max(8, left);
+    let top = anchor.bottom + 4;
+    if (top + r.height > window.innerHeight - 8) top = Math.max(8, anchor.top - r.height - 4);
+    setPos({ left, top });
+  }, [anchor]);
+  useEffect(() => {
+    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('keydown', key);
+    };
+  }, [onClose]);
+  return createPortal(
+    <div className="menu" ref={ref} style={pos} role="menu">
+      {items.map((it, k) =>
+        it.separator ? <hr key={k} /> : it.swatches ? (
+          <div className="swatches" key={k}>
+            {it.swatches.colors.map((c, i) => (
+              <button key={c} type="button" aria-label={`Couleur ${i + 1}`} style={{ background: c }}
+                onClick={() => { it.swatches!.onPick(i); onClose(); }} />
+            ))}
+          </div>
+        ) : (
+          <button key={k} type="button" role="menuitem" className={it.danger ? 'danger' : ''}
+            onClick={() => { it.onClick?.(); onClose(); }}>
+            {it.icon && <Icon name={it.icon} size={14} />}
+            {it.label}
+          </button>
+        ),
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+/** Text that turns into a field on double click (room and person names). */
+export function EditableText({ value, onCommit, disabled, className }: {
+  value: string;
+  onCommit: (v: string) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(value);
+  if (editing) {
+    return (
+      <input
+        className={`field ${className ?? ''}`}
+        autoFocus
+        value={text}
+        maxLength={40}
+        onChange={(e) => setText(e.target.value)}
+        onPointerDown={(e) => e.stopPropagation()}
+        onBlur={() => {
+          setEditing(false);
+          if (text.trim() && text !== value) onCommit(text.trim());
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          if (e.key === 'Escape') {
+            setText(value);
+            setEditing(false);
+          }
+        }}
+      />
+    );
+  }
+  return (
+    <span className={className} onDoubleClick={() => { if (!disabled) { setText(value); setEditing(true); } }}
+      title={disabled ? undefined : 'Double-cliquez pour renommer'}>
+      {value}
+    </span>
+  );
+}

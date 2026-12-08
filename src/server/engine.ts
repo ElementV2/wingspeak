@@ -1,0 +1,427 @@
+import type {
+  AppState, ClientMsg, ConsoleInfo, LogLine, Person, Role, Room, ScanResult, Settings, Strip, Topology,
+} from '../shared/types.ts';
+import { PALETTE } from '../shared/colors.ts';
+import { Driver, type DriverHost } from './drivers/driver.ts';
+import { SimDriver } from './drivers/sim.ts';
+import { WingDriver } from './drivers/wing.ts';
+import { X32Driver } from './drivers/x32.ts';
+import { scanConsoles } from './discovery.ts';
+import { computeRouting, type Desired } from './routing.ts';
+import type { Store, StoredSettings } from './store.ts';
+
+export interface Actor {
+  role: Role;
+  personId: string | null;
+}
+
+export interface EngineEvents {
+  state(): void;
+  console(): void;
+  log(lines: LogLine[]): void;
+  scan(running: boolean, results: ScanResult[]): void;
+  toast(kind: 'info' | 'error', text: string, to?: Actor): void;
+  quit(): void;
+}
+
+const uid = () => crypto.randomUUID().replace(/-/g, '').slice(0, 10);
+
+export class PermissionError extends Error {}
+
+export class Engine implements DriverHost {
+  driver!: Driver;
+  private managed = new Map<string, Desired>();
+  private reconcileQueued = false;
+  private enforceTimer: ReturnType<typeof setTimeout> | null = null;
+  private logBuf: LogLine[] = [];
+  private logTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly history: LogLine[] = [];
+  scanResults: ScanResult[] = [];
+  scanning = false;
+  private wasReady = false;
+
+  constructor(private store: Store, private events: EngineEvents) {
+    this.startDriver();
+  }
+
+  // ───────────── state views ─────────────
+
+  get data() {
+    return this.store.data;
+  }
+
+  appState(): AppState {
+    const { pin, port: _port, ...rest } = this.data.settings;
+    const settings: Settings = { ...rest, hasPin: !!pin };
+    return {
+      rooms: this.data.rooms,
+      lobby: this.data.lobby,
+      persons: this.data.persons,
+      settings,
+      presets: this.data.presets.map(({ id, name, savedAt }) => ({ id, name, savedAt })),
+    };
+  }
+
+  consoleView(): { info: ConsoleInfo; topology: Topology } {
+    return { info: this.driver.info, topology: this.driver.topology };
+  }
+
+  roleFor(pin: string | undefined): Role {
+    const want = this.data.settings.pin;
+    return !want || pin === want ? 'regie' : 'participant';
+  }
+
+  // ───────────── driver ─────────────
+
+  private startDriver() {
+    const s = this.data.settings;
+    this.driver?.stop();
+    this.managed.clear();
+    this.wasReady = false;
+    const opts = { ip: s.ip.trim(), wingSubscribe: s.wingSubscribe };
+    if (s.consoleKind === 'sim') this.driver = new SimDriver(this, s.simModel);
+    else if (s.consoleKind === 'wing') this.driver = new WingDriver(this, opts);
+    else this.driver = new X32Driver(this, opts);
+    if (s.consoleKind !== 'sim' && !opts.ip) {
+      this.driver.info = { ...this.driver.info, status: 'off', error: 'Indiquez l’adresse IP de la console' };
+    } else this.driver.start();
+    this.events.console();
+  }
+
+  /** DriverHost: the console changed. */
+  changed(what: 'info' | 'topology' | 'sends') {
+    if (what !== 'sends') this.events.console();
+    const live = this.driver.info.status === 'online' && this.driver.info.ready;
+    if (live && !this.wasReady) {
+      this.wasReady = true;
+      this.log('info', 'Console prête : application de la configuration');
+      this.queueReconcile();
+    } else if (!live) this.wasReady = false;
+    if (what === 'topology') this.queueReconcile();
+    if (what === 'sends' && this.data.settings.enforce && live) {
+      // Someone touched a managed send on the desk (or a scene was recalled): put ours back.
+      if (this.enforceTimer) clearTimeout(this.enforceTimer);
+      this.enforceTimer = setTimeout(() => this.reconcile(), 150);
+    }
+  }
+
+  /** DriverHost: a log line. */
+  log(dir: LogLine['dir'], text: string) {
+    const line = { t: Date.now(), dir, text };
+    this.history.push(line);
+    if (this.history.length > 800) this.history.splice(0, this.history.length - 800);
+    this.logBuf.push(line);
+    if (!this.logTimer) {
+      this.logTimer = setTimeout(() => {
+        this.logTimer = null;
+        const lines = this.logBuf;
+        this.logBuf = [];
+        this.events.log(lines);
+      }, 150);
+    }
+  }
+
+  // ───────────── routing ─────────────
+
+  private queueReconcile() {
+    if (this.reconcileQueued) return;
+    this.reconcileQueued = true;
+    queueMicrotask(() => {
+      this.reconcileQueued = false;
+      this.reconcile();
+    });
+  }
+
+  /** Compares what the rooms want with what the console has, and writes only the differences. */
+  reconcile() {
+    const d = this.driver;
+    if (d.info.status !== 'online' || !d.info.ready) return;
+    const want = computeRouting(this.data.rooms, this.data.persons);
+    // Pairs the app no longer manages (mic or ear unassigned, person deleted) are switched off once.
+    for (const [key, old] of this.managed) {
+      if (!want.has(key)) want.set(key, { ...old, on: false });
+    }
+    let writes = 0;
+    const next = new Map<string, Desired>();
+    for (const [key, w] of want) {
+      const src = d.source(w.mic);
+      const mix = d.mix(w.ear);
+      if (!src || !mix) continue;
+      const cur = d.getSend(src, mix);
+      const need = w.on
+        ? cur.on !== true || cur.db === undefined || Math.abs(cur.db - w.db) > 0.5
+        : cur.on !== false;
+      if (need) {
+        d.setSend(src, mix, w.on, w.db);
+        writes++;
+      }
+      if (this.isManaged(w)) next.set(key, w);
+    }
+    this.managed = next;
+    if (writes) this.log('info', `${writes} envoi${writes > 1 ? 's' : ''} mis à jour`);
+  }
+
+  private isManaged(w: Desired) {
+    return Object.values(this.data.persons).some((p) => p.mic === w.mic) &&
+      Object.values(this.data.persons).some((p) => p.ear === w.ear);
+  }
+
+  // ───────────── intents ─────────────
+
+  private changedState() {
+    this.store.save();
+    this.events.state();
+    this.queueReconcile();
+  }
+
+  private requireRegie(a: Actor) {
+    if (a.role !== 'regie') throw new PermissionError('Réservé à la régie');
+  }
+
+  private requireSelf(a: Actor, personId: string) {
+    if (a.role !== 'regie' && a.personId !== personId) throw new PermissionError('Vous ne pouvez modifier que vous-même');
+  }
+
+  private person(id: string): Person {
+    const p = this.data.persons[id];
+    if (!p) throw new Error('Personne introuvable');
+    return p;
+  }
+
+  private detach(personId: string) {
+    for (const r of this.data.rooms) r.members = r.members.filter((m) => m !== personId);
+    this.data.lobby = this.data.lobby.filter((m) => m !== personId);
+  }
+
+  private place(personId: string, roomId: string | null, index: number) {
+    this.detach(personId);
+    const list = roomId === null ? this.data.lobby : this.data.rooms.find((r) => r.id === roomId)?.members;
+    if (!list) throw new Error('Groupe introuvable');
+    const at = Math.max(0, Math.min(index, list.length));
+    list.splice(at, 0, personId);
+  }
+
+  /** One strip belongs to one person: assigning it takes it from whoever had it. */
+  private claimStrip(field: 'mic' | 'ear', stripId: string | null, ownerId: string) {
+    if (!stripId) return;
+    for (const p of Object.values(this.data.persons)) {
+      if (p.id !== ownerId && p[field] === stripId) p[field] = null;
+    }
+  }
+
+  private stripName(id: string | null | undefined): string {
+    if (!id) return '';
+    const st = this.driver.source(id) ?? this.driver.mix(id);
+    return st ? st.name || st.label : '';
+  }
+
+  createPerson(init: Partial<Person>, roomId: string | null, index = Infinity): Person {
+    const s = this.data.settings;
+    const n = Object.keys(this.data.persons).length;
+    const p: Person = {
+      id: uid(),
+      name: init.name?.trim() || this.stripName(init.mic) || this.stripName(init.ear) || 'Nouvelle personne',
+      color: init.color ?? n % PALETTE.length,
+      mic: init.mic ?? null,
+      ear: init.ear ?? null,
+      micMuted: false,
+      hearSelf: init.hearSelf ?? s.hearSelfDefault,
+      broadcast: false,
+      micDb: init.micDb ?? s.defaultMicDb,
+    };
+    this.data.persons[p.id] = p;
+    this.claimStrip('mic', p.mic, p.id);
+    this.claimStrip('ear', p.ear, p.id);
+    this.place(p.id, roomId, index);
+    return p;
+  }
+
+  handle(msg: ClientMsg, a: Actor) {
+    switch (msg.t) {
+      case 'person.create': {
+        this.requireRegie(a);
+        this.createPerson({ name: msg.name, mic: msg.mic, ear: msg.ear }, msg.roomId ?? null, msg.index);
+        return this.changedState();
+      }
+      case 'person.update': {
+        const p = this.person(msg.id);
+        const selfFields = ['micMuted', 'hearSelf', 'micDb'];
+        if (a.role !== 'regie') {
+          this.requireSelf(a, p.id);
+          if (Object.keys(msg.patch).some((k) => !selfFields.includes(k))) throw new PermissionError('Réservé à la régie');
+        }
+        const patch = { ...msg.patch };
+        if (patch.name !== undefined) patch.name = patch.name.trim().slice(0, 40) || p.name;
+        if (patch.micDb !== undefined) patch.micDb = Math.max(-60, Math.min(10, Number(patch.micDb) || 0));
+        Object.assign(p, patch);
+        if ('mic' in patch) this.claimStrip('mic', p.mic, p.id);
+        if ('ear' in patch) this.claimStrip('ear', p.ear, p.id);
+        return this.changedState();
+      }
+      case 'person.delete': {
+        this.requireRegie(a);
+        this.person(msg.id);
+        this.detach(msg.id);
+        delete this.data.persons[msg.id];
+        return this.changedState();
+      }
+      case 'person.move': {
+        this.requireSelf(a, msg.id);
+        this.person(msg.id);
+        this.place(msg.id, msg.roomId, msg.index);
+        return this.changedState();
+      }
+      case 'room.create': {
+        this.requireRegie(a);
+        const n = this.data.rooms.length;
+        const room: Room = { id: uid(), name: msg.name?.trim() || `Groupe ${n + 1}`, color: (n + 3) % PALETTE.length, members: [] };
+        this.data.rooms.push(room);
+        return this.changedState();
+      }
+      case 'room.update': {
+        this.requireRegie(a);
+        const r = this.data.rooms.find((x) => x.id === msg.id);
+        if (!r) throw new Error('Groupe introuvable');
+        if (msg.patch.name !== undefined) r.name = msg.patch.name.trim().slice(0, 40) || r.name;
+        if (msg.patch.color !== undefined) r.color = msg.patch.color;
+        return this.changedState();
+      }
+      case 'room.delete': {
+        this.requireRegie(a);
+        const r = this.data.rooms.find((x) => x.id === msg.id);
+        if (!r) return;
+        this.data.lobby.push(...r.members);
+        this.data.rooms = this.data.rooms.filter((x) => x.id !== msg.id);
+        return this.changedState();
+      }
+      case 'room.move': {
+        this.requireRegie(a);
+        const from = this.data.rooms.findIndex((x) => x.id === msg.id);
+        if (from < 0) return;
+        const [r] = this.data.rooms.splice(from, 1);
+        this.data.rooms.splice(Math.max(0, Math.min(msg.index, this.data.rooms.length)), 0, r!);
+        return this.changedState();
+      }
+      case 'mix.fader':
+      case 'mix.mute': {
+        const owner = Object.values(this.data.persons).find((p) => p.ear === msg.id);
+        if (a.role !== 'regie' && (!owner || owner.id !== a.personId)) throw new PermissionError('Vous ne pouvez régler que votre écoute');
+        const mix = this.driver.mix(msg.id);
+        if (!mix) throw new Error('Sortie introuvable');
+        if (msg.t === 'mix.fader') this.driver.setMixFader(mix, Math.max(-144, Math.min(10, msg.db)));
+        else this.driver.setMixMute(mix, msg.muted);
+        return;
+      }
+      case 'settings.update': {
+        this.requireRegie(a);
+        const before = this.data.settings;
+        const { pin, ...rest } = msg.patch;
+        const next: StoredSettings = { ...before, ...rest };
+        if (pin !== undefined) next.pin = pin.trim();
+        this.data.settings = next;
+        const restart = (['consoleKind', 'simModel', 'ip', 'wingSubscribe'] as const).some((k) => before[k] !== next[k]);
+        this.store.save();
+        this.events.state();
+        if (restart) this.startDriver();
+        else if (before.enforce !== next.enforce || before.defaultMicDb !== next.defaultMicDb) this.queueReconcile();
+        return;
+      }
+      case 'console.reconnect': {
+        this.requireRegie(a);
+        this.startDriver();
+        return;
+      }
+      case 'console.scan': {
+        this.requireRegie(a);
+        if (this.scanning) return;
+        this.scanning = true;
+        this.events.scan(true, this.scanResults);
+        scanConsoles().then((r) => {
+          this.scanning = false;
+          this.scanResults = r;
+          this.events.scan(false, r);
+        });
+        return;
+      }
+      case 'console.prepare': {
+        this.requireRegie(a);
+        let n = 0;
+        for (const w of computeRouting(this.data.rooms, this.data.persons).values()) {
+          const src = this.driver.source(w.mic);
+          const mix = this.driver.mix(w.ear);
+          if (src && mix) {
+            this.driver.prepareSend(src, mix);
+            n++;
+          }
+        }
+        this.events.toast('info', `${n} envoi${n > 1 ? 's' : ''} passé${n > 1 ? 's' : ''} en pré-fader`, a);
+        return;
+      }
+      case 'auto.persons': {
+        this.requireRegie(a);
+        const n = this.autoPersons();
+        this.events.toast('info', n ? `${n} personne${n > 1 ? 's' : ''} créée${n > 1 ? 's' : ''}` : 'Aucune nouvelle voie nommée à associer', a);
+        if (n) this.changedState();
+        return;
+      }
+      case 'preset.save': {
+        this.requireRegie(a);
+        const snap = structuredClone({ rooms: this.data.rooms, lobby: this.data.lobby, persons: this.data.persons });
+        const name = msg.name.trim().slice(0, 40) || `Configuration ${this.data.presets.length + 1}`;
+        const existing = this.data.presets.find((p) => p.name === name);
+        if (existing) Object.assign(existing, snap, { savedAt: Date.now() });
+        else this.data.presets.push({ id: uid(), name, savedAt: Date.now(), ...snap });
+        this.events.toast('info', `« ${name} » enregistrée`, a);
+        return this.changedState();
+      }
+      case 'preset.load': {
+        this.requireRegie(a);
+        const p = this.data.presets.find((x) => x.id === msg.id);
+        if (!p) return;
+        const snap = structuredClone({ rooms: p.rooms, lobby: p.lobby, persons: p.persons });
+        Object.assign(this.data, snap);
+        this.events.toast('info', `« ${p.name} » chargée`, a);
+        return this.changedState();
+      }
+      case 'preset.delete': {
+        this.requireRegie(a);
+        this.data.presets = this.data.presets.filter((x) => x.id !== msg.id);
+        return this.changedState();
+      }
+      case 'server.quit': {
+        this.requireRegie(a);
+        this.events.quit();
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /**
+   * Quick setup: one person per named source that nobody uses yet, with the free mix whose
+   * name contains theirs ("Réal" ↔ "Ear Réal"), all placed in the lobby.
+   */
+  autoPersons(): number {
+    const persons = Object.values(this.data.persons);
+    const usedMic = new Set(persons.map((p) => p.mic));
+    const usedEar = new Set(persons.map((p) => p.ear));
+    const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+    let n = 0;
+    for (const src of this.driver.topology.sources) {
+      if (!src.name || usedMic.has(src.id)) continue;
+      const key = norm(src.name);
+      const ear = this.driver.topology.mixes.find((m: Strip) => m.name && !usedEar.has(m.id) && norm(m.name).includes(key));
+      if (ear) usedEar.add(ear.id);
+      usedMic.add(src.id);
+      this.createPerson({ name: src.name, mic: src.id, ear: ear?.id ?? null }, null);
+      n++;
+    }
+    return n;
+  }
+
+  shutdown() {
+    this.driver.stop();
+    this.store.flush();
+  }
+}
