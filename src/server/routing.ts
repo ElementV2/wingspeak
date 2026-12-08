@@ -1,4 +1,4 @@
-import type { Person, Room } from '../shared/types.ts';
+import { LISTEN_MUTE_DB, type Person, type Room } from '../shared/types.ts';
 
 export interface Desired {
   mic: string; // source strip id
@@ -26,13 +26,17 @@ export function computeRouting(rooms: Room[], persons: Record<string, Person>): 
       const together = listener.id === speaker.id
         ? listener.hearSelf
         : speaker.broadcast || (room !== undefined && roomOf.get(speaker.id) === room);
-      const on = together && !speaker.micMuted;
+      // Each listener's own mix: someone they muted for themselves is not sent to their ear.
+      const own = listener.id === speaker.id ? 0 : listener.listen?.[speaker.id] ?? 0;
+      const on = together && !speaker.micMuted && own > LISTEN_MUTE_DB;
       const key = `${speaker.mic}|${listener.ear}`;
       const prev = out.get(key);
       // Two people on the same strip should not happen (the app prevents it); if it does, on wins.
       if (prev && prev.on && !on) continue;
       // One's own voice comes back at its own level ("M'entendre"), others at their mic level.
-      const db = listener.id === speaker.id ? speaker.selfDb ?? speaker.micDb : speaker.micDb;
+      const db = listener.id === speaker.id
+        ? speaker.selfDb ?? speaker.micDb
+        : Math.max(-144, Math.min(10, speaker.micDb + own));
       out.set(key, { mic: speaker.mic, ear: listener.ear, on, db });
     }
   }

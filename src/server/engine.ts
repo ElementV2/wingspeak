@@ -263,7 +263,8 @@ export class Engine implements DriverHost {
       }
       case 'person.update': {
         const p = this.person(msg.id);
-        const selfFields = ['micMuted', 'hearSelf', 'micDb', 'selfDb', 'name', 'mic', 'ear', 'color'];
+        // The level of one's mic in the others' ears is the régie's call.
+        const selfFields = ['micMuted', 'hearSelf', 'selfDb', 'name', 'mic', 'ear', 'color'];
         if (a.role !== 'regie') {
           this.requireSelf(a, p.id);
           if (Object.keys(msg.patch).some((k) => !selfFields.includes(k))) throw new PermissionError('Réservé à la régie');
@@ -284,6 +285,7 @@ export class Engine implements DriverHost {
         this.person(msg.id);
         this.detach(msg.id);
         delete this.data.persons[msg.id];
+        for (const other of Object.values(this.data.persons)) if (other.listen) delete other.listen[msg.id];
         return this.changedState();
       }
       case 'person.move': {
@@ -321,6 +323,17 @@ export class Engine implements DriverHost {
         if (from < 0) return;
         const [r] = this.data.rooms.splice(from, 1);
         this.data.rooms.splice(Math.max(0, Math.min(msg.index, this.data.rooms.length)), 0, r!);
+        return this.changedState();
+      }
+      case 'listen.set': {
+        // A listener's own volume for one speaker (Discord's right click on a user).
+        this.requireSelf(a, msg.listener);
+        const p = this.person(msg.listener);
+        this.person(msg.speaker);
+        const listen = { ...(p.listen ?? {}) };
+        if (msg.db === null || Math.abs(msg.db) < 0.05) delete listen[msg.speaker];
+        else listen[msg.speaker] = Math.max(-144, Math.min(10, Number(msg.db) || 0));
+        p.listen = listen;
         return this.changedState();
       }
       case 'mix.fader':

@@ -80,6 +80,11 @@ test('participants only change themselves', async () => {
   expect(store.data.persons[me!.id]!.mic).toBe('ch:5');
   expect(() => engine.handle({ t: 'person.update', id: me!.id, patch: { ear: 'bus:2' } }, actor)).toThrow(PermissionError);
   expect(() => engine.handle({ t: 'person.update', id: me!.id, patch: { broadcast: true } }, actor)).toThrow(PermissionError);
+  // Their level in the others' ears is set by the régie only; their own mix is theirs.
+  expect(() => engine.handle({ t: 'person.update', id: me!.id, patch: { micDb: 6 } }, actor)).toThrow(PermissionError);
+  engine.handle({ t: 'listen.set', listener: me!.id, speaker: other!.id, db: -9 }, actor);
+  expect(store.data.persons[me!.id]!.listen).toEqual({ [other!.id]: -9 });
+  expect(() => engine.handle({ t: 'listen.set', listener: other!.id, speaker: me!.id, db: -9 }, actor)).toThrow(PermissionError);
   // Like Discord: they open a group and are in it; deleting groups stays with the régie.
   engine.handle({ t: 'room.create', name: 'Caméras', join: true }, actor);
   const cams = store.data.rooms.find((r) => r.name === 'Caméras')!;

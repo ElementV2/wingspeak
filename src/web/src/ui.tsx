@@ -27,6 +27,7 @@ const paths = {
   close: 'M6 6l12 12 M18 6 6 18',
   download: 'M12 4v11 M7.5 10.5 12 15l4.5-4.5 M5 19h14',
   power: 'M12 4v8 M7 6.5a7 7 0 1 0 10 0',
+  reset: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5',
   grip: 'M9 7h.01 M15 7h.01 M9 12h.01 M15 12h.01 M9 17h.01 M15 17h.01',
   house: 'M4 11.5 12 5l8 6.5 M6.5 10v9h11v-9 M10 19v-5h4v5',
   sliders: 'M7 4v16 M17 4v16 M12 4v16 M5 15h4 M10 8h4 M15 13h4',
@@ -342,5 +343,35 @@ export function EditableText({ value, onCommit, disabled, className }: {
       title={disabled ? undefined : 'Double-cliquez pour renommer'}>
       {value}
     </span>
+  );
+}
+
+/** A floating panel at a point (right click), kept inside the window, closed by Escape or a click outside. */
+export function Popover({ x, y, onClose, children, label }: { x: number; y: number; onClose: () => void; children: ReactNode; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({
+      left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+      top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
+    });
+  }, [x, y]);
+  useEffect(() => {
+    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('keydown', key);
+    };
+  }, [onClose]);
+  return createPortal(
+    <div className="menu popover" ref={ref} style={pos} role="dialog" aria-label={label}>
+      {children}
+    </div>,
+    document.body,
   );
 }

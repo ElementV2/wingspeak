@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { ClientPresence, Person, Strip } from '../../shared/types.ts';
+import { LISTEN_MUTE_DB, type ClientPresence, type Person, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
 import { send } from './api.ts';
 import { EditableText, Icon, Menu, Mute, Slider, Toggle, fmtDb, initials, type MenuItem } from './ui.tsx';
@@ -28,9 +28,13 @@ export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'c
   );
 }
 
-export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy, dropTarget, online }: {
+export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy, dropTarget, online, mine, onContext }: {
   person: Person;
   hears: Person[] | undefined;
+  /** My own volume for this person (dB offset in my ear), when I am someone. */
+  mine?: number;
+  /** Right click: my volume for this person, as on Discord. */
+  onContext?: (x: number, y: number) => void;
   strips: StripIndex;
   regie: boolean;
   me: boolean;
@@ -73,6 +77,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
       {...listeners}
       aria-roledescription={canDrag ? 'personne déplaçable' : 'personne'}
       aria-label={person.name}
+      onContextMenu={onContext ? (e) => { e.preventDefault(); onContext(e.clientX, e.clientY); } : undefined}
     >
       {draggedBy && <span className="pill accent by">{draggedBy.name} déplace…</span>}
       <div className="line">
@@ -86,6 +91,11 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
             )}
             {me && <span className="pill small quiet">Moi</span>}
             {person.broadcast && <span className="pill small warn">Parle à tous</span>}
+            {mine !== undefined && mine !== 0 && (
+              <span className={`pill small ${mine <= LISTEN_MUTE_DB ? 'mine-off' : 'quiet'}`} title="Réglé dans mon casque uniquement">
+                {mine <= LISTEN_MUTE_DB ? 'Coupé pour moi' : fmtDb(mine)}
+              </span>
+            )}
           </div>
           <div className="meta">
             <span title={mic ? `Micro : ${mic.label}${mic.name ? ' · ' + mic.name : ''}` : 'Micro'} style={person.micMuted ? { color: 'var(--red)' } : undefined}>

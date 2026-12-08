@@ -869,3 +869,12 @@ button.row.link:hover { background: var(--hover); }
 .mic-state { width: 30px; height: 24px; display: grid; place-items: center; flex: none; color: var(--tertiary); }
 .mic-state.off { color: var(--red); }
 .section-head .section-title { font-size: 15px; }
+
+/* Right click on someone: their volume in my headphones. */
+.popover { width: 280px; padding: 10px 6px 6px; }
+.uv-head { display: flex; align-items: center; gap: 10px; padding: 0 8px 8px; }
+.uv-name { font-weight: 600; }
+.uv-sub { color: var(--tertiary); font-size: 12px; }
+.uv-row { display: flex; align-items: center; gap: 10px; padding: 4px 10px 8px; color: var(--secondary); }
+.uv-row .value { min-width: 56px; }
+.pill.mine-off { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }

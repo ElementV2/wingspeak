@@ -53,6 +53,8 @@ export interface Person {
   broadcast: boolean;   // heard in every room
   micDb: number;        // level of this mic in the ears of the others
   selfDb?: number;      // level of their own mic in their own ear (hearSelf); micDb when absent
+  /** Their own mix, as on Discord: other person id → dB added in this ear (≤ MUTE_DB: not heard). */
+  listen?: Record<string, number>;
 }
 
 export interface Room {
@@ -151,6 +153,7 @@ export type ClientMsg =
   | { t: 'room.delete'; id: string }
   | { t: 'room.move'; id: string; index: number }
   | { t: 'mix.fader'; id: string; db: number }
+  | { t: 'listen.set'; listener: string; speaker: string; db: number | null }
   | { t: 'mix.mute'; id: string; muted: boolean }
   | { t: 'settings.update'; patch: Partial<Omit<Settings, 'hasPin'>> & { pin?: string } }
   | { t: 'console.scan' }
@@ -181,4 +184,6 @@ export type ServerMsg =
   | { t: 'toast'; kind: 'info' | 'error'; text: string };
 
 export const MIN_DB = -144;
+/** A per-listener volume at or below this means "I don't hear this person". */
+export const LISTEN_MUTE_DB = -100;
 export const MAX_SEND_DB = 10;

@@ -4,7 +4,7 @@ import {
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import type { AppState, ClientPresence, ConsoleInfo, Person, Room, Strip } from '../../shared/types.ts';
+import { LISTEN_MUTE_DB, type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
 import { send, setPending, useIdentity, useSnap, type PendingLayout } from './api.ts';
 import { Avatar, PersonRow, type StripIndex } from './Person.tsx';
@@ -12,7 +12,7 @@ import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
-import { MeBar } from './Me.tsx';
+import { MeBar, UserVolume } from './Me.tsx';
 import { Icon, Menu, Sheet, initials, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
@@ -77,7 +77,7 @@ function useHearing(state: AppState): Map<string, Person[]> {
       const room = roomOf.get(listener.id);
       out.set(listener.id, all.filter((sp) => sp.mic && !sp.micMuted && (sp.id === listener.id
         ? listener.hearSelf
-        : sp.broadcast || (room !== undefined && roomOf.get(sp.id) === room))));
+        : (listener.listen?.[sp.id] ?? 0) > LISTEN_MUTE_DB && (sp.broadcast || (room !== undefined && roomOf.get(sp.id) === room)))));
     }
     return out;
   }, [state.rooms, state.persons]);
@@ -265,8 +265,10 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
 
   const hearing = useHearing(state);
   const [roomSheet, setRoomSheet] = useState<{ room: Room | null } | null>(null);
+  const [userVolume, setUserVolume] = useState<{ id: string; x: number; y: number } | null>(null);
   const meIsPerson = !!meId && !!state.persons[meId];
-  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, hearing, onRename: (room: Room) => setRoomSheet({ room }) };
+  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, hearing, onRename: (room: Room) => setRoomSheet({ room }),
+    onUserVolume: (id: string, x: number, y: number) => setUserVolume({ id, x, y }) };
 
   const nameOf = (raw: string | number | undefined): string => {
     const id = String(raw ?? '');
@@ -339,6 +341,9 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
           </section>
         </main>
       </div>
+      {userVolume && me && state.persons[userVolume.id] && (
+        <UserVolume me={me} person={state.persons[userVolume.id]!} x={userVolume.x} y={userVolume.y} onClose={() => setUserVolume(null)} />
+      )}
       {roomSheet && (
         <RoomSheet room={roomSheet.room} count={state.rooms.length} joining={!roomSheet.room && meIsPerson} onClose={() => setRoomSheet(null)} />
       )}
@@ -356,7 +361,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   );
 }
 
-function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over, hearing, onRename }: {
+function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, online, over, hearing, onRename, onUserVolume }: {
   room: Room | null;
   index: number;
   count: number;
@@ -372,12 +377,14 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   over: boolean;
   hearing: Map<string, Person[]>;
   onRename: (room: Room) => void;
+  onUserVolume: (id: string, x: number, y: number) => void;
 }) {
   const key = room?.id ?? 'lobby';
   const { setNodeRef } = useDroppable({ id: `c:${key}` });
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const members = (layout[key] ?? []).filter((id) => state.persons[id]);
   const here = !!meId && members.includes(meId);
+  const myself = meId ? state.persons[meId] : undefined;
   const canJoin = !!meId && !!state.persons[meId] && !here;
   const join = () => canJoin && send({ t: 'person.move', id: meId!, roomId: room ? room.id : null, index: 1e9 });
   const items: MenuItem[] = room ? [
@@ -418,6 +425,8 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
         <SortableContext id={`c:${key}`} items={members.map((id) => `p:${id}`)} strategy={verticalListSortingStrategy}>
           {members.map((id) => (
             <PersonRow key={id} person={state.persons[id]!} hears={hearing.get(id)} strips={strips} regie={regie} me={id === meId}
+              mine={myself && id !== meId ? myself.listen?.[id] ?? 0 : undefined}
+              onContext={myself?.ear && id !== meId && state.persons[id]!.mic ? (x, y) => onUserVolume(id, x, y) : undefined}
               canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} online={online} />
           ))}
         </SortableContext>

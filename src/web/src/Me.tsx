@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import type { AppState, Person, Strip } from '../../shared/types.ts';
+import { LISTEN_MUTE_DB, type AppState, type Person, type Strip } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity } from './api.ts';
 import { Avatar, type StripIndex } from './Person.tsx';
-import { Icon, Sheet, Slider, Toggle, fmtDb } from './ui.tsx';
+import { Icon, Popover, Sheet, Slider, Toggle, fmtDb } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
 // two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
@@ -133,13 +133,6 @@ function MySettings({ me, state, strips, online, onClose }: { me: Person; state:
         <div className="section-title">Niveaux</div>
         <div className="group levels">
           <div className="row">
-            <span className="lbl">Chez les autres</span>
-            <Slider label="Niveau de mon micro chez les autres" value={me.micDb} min={-60} max={10} format={fmtDb}
-              disabled={!me.mic} onChange={(micDb, final) => final && update({ micDb })} />
-            <span className="value">{fmtDb(me.micDb)}</span>
-            <span className="end-spacer" />
-          </div>
-          <div className="row">
             <span className="lbl">M’entendre</span>
             <Slider label="Volume de ma propre voix dans mon écoute" value={me.selfDb ?? me.micDb} min={-60} max={10} format={fmtDb}
               disabled={!me.mic || !me.hearSelf} onChange={(selfDb, final) => final && update({ selfDb })} />
@@ -155,8 +148,42 @@ function MySettings({ me, state, strips, online, onClose }: { me: Person; state:
             <span className="end-spacer" />
           </div>
         </div>
-        <p className="note">{'« Chez les autres » : le niveau de votre micro dans leurs casques. « M’entendre » : votre propre voix dans le vôtre.'}</p>
+        <p className="note">{'« M’entendre » : votre propre voix dans votre casque. Pour régler quelqu’un d’autre dans votre casque, faites un clic droit sur lui.'}</p>
       </section>
     </Sheet>
+  );
+}
+
+/**
+ * Right click on someone, as on Discord: their volume in MY headphones, or not hearing them at all.
+ * Changes only this listener's mix (the send from their mic to my bus).
+ */
+export function UserVolume({ me, person, x, y, onClose }: { me: Person; person: Person; x: number; y: number; onClose: () => void }) {
+  const current = me.listen?.[person.id] ?? 0;
+  const muted = current <= LISTEN_MUTE_DB;
+  const set = (db: number | null) => send({ t: 'listen.set', listener: me.id, speaker: person.id, db });
+  return (
+    <Popover x={x} y={y} onClose={onClose} label={`Volume de ${person.name}`}>
+      <div className="uv-head">
+        <Avatar person={person} size={28} />
+        <div className="stack">
+          <span className="uv-name">{person.name}</span>
+          <span className="uv-sub">Dans mon casque uniquement</span>
+        </div>
+      </div>
+      <div className="uv-row">
+        <Icon name="ear" size={15} />
+        <Slider label={`Volume de ${person.name} dans mon casque`} value={muted ? -40 : current} min={-40} max={10} format={fmtDb}
+          disabled={muted} onChange={(db, final) => final && set(db)} />
+        <span className="value">{muted ? 'Coupé' : fmtDb(current)}</span>
+      </div>
+      <hr />
+      <button type="button" className={muted ? '' : 'danger'} onClick={() => set(muted ? null : -120)}>
+        <Icon name={muted ? 'ear' : 'earOff'} size={14} /> {muted ? `Entendre ${person.name} à nouveau` : `Ne plus entendre ${person.name}`}
+      </button>
+      {!muted && current !== 0 && (
+        <button type="button" onClick={() => set(null)}><Icon name="reset" size={14} /> Remettre à 0 dB</button>
+      )}
+    </Popover>
   );
 }

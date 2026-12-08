@@ -110,6 +110,12 @@ describe('routing rule', () => {
     expect(m.get('ch:2|bus:2')?.db).toBe(-12);
     expect(m.get('ch:2|bus:1')?.db).toBe(-3);
   });
+  test('each listener sets the others in their own ear', () => {
+    const m = computeRouting(rooms, { ...persons, a: { ...persons.a, listen: { b: -6 } }, b: { ...persons.b, listen: { a: -120 } } });
+    expect(m.get('ch:2|bus:1')).toMatchObject({ on: true, db: -6 }); // a hears b 6 dB lower
+    expect(m.get('ch:1|bus:2')?.on).toBe(false); // b muted a for themselves
+    expect(m.get('ch:1|bus:3')?.on).toBe(false); // unrelated pairs untouched
+  });
   test('muted mic is off everywhere', () => {
     const m = computeRouting(rooms, { ...persons, a: { ...persons.a, micMuted: true } });
     expect(m.get('ch:1|bus:2')?.on).toBe(false);
