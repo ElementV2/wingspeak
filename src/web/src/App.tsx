@@ -54,7 +54,10 @@ export function App() {
       <TitleBar info={con.info} regie={regie} onOptions={() => setSettingsOpen(true)} />
       <Board state={state} sources={con.topology.sources} mixes={con.topology.mixes} info={con.info} regie={regie}
         meId={identity?.personId ?? null} connected={connected} onOptions={() => setSettingsOpen(true)} onJoin={() => setJoinOpen(true)} />
-      {(!identity || joinOpen) && <Join state={state} onDone={identity ? () => setJoinOpen(false) : undefined} />}
+      {(!identity || joinOpen) && (
+        <Join state={state} current={identity?.personId ? state.persons[identity.personId] : undefined}
+          onDone={identity ? () => setJoinOpen(false) : undefined} />
+      )}
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       <Toasts />
     </div>
@@ -323,7 +326,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
               {regie && <button type="button" className="btn small" onClick={onOptions}>Console…</button>}
             </div>
           )}
-          {!regie && <MePanel me={me} state={state} strips={strips} online={online} onJoin={onJoin} />}
+          {!regie && <MePanel me={me} state={state} strips={strips} online={online} onJoin={onJoin} hearing={hearing} />}
           <section className="section">
             <div className="head-row section-head">
               <div className="section-title">Groupes <span className="count tnum">{state.rooms.length}</span></div>
@@ -431,10 +434,17 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
 
 // ───────────── participant panel ─────────────
 
-function MePanel({ me, state, strips, online, onJoin }: { me: Person | undefined; state: AppState; strips: StripIndex; online: boolean; onJoin: () => void }) {
+function MePanel({ me, state, strips, online, onJoin, hearing }: {
+  me: Person | undefined;
+  state: AppState;
+  strips: StripIndex;
+  online: boolean;
+  onJoin: () => void;
+  hearing: Map<string, Person[]>;
+}) {
   if (!me) {
     return (
-      <div className="group me-panel">
+      <div className="group me-panel empty">
         <div className="who">
           <div className="big">Votre micro et votre écoute</div>
           <div className="secondary">Choisissez-les pour couper votre micro, régler votre casque et rejoindre un groupe.</div>
@@ -444,32 +454,83 @@ function MePanel({ me, state, strips, online, onJoin }: { me: Person | undefined
     );
   }
   const room = state.rooms.find((r) => r.members.includes(me.id));
+  const mic = me.mic ? strips.sources.get(me.mic) : undefined;
   const ear = me.ear ? strips.mixes.get(me.ear) : undefined;
   const update = (patch: Partial<Person>) => send({ t: 'person.update', id: me.id, patch });
+  const hears = hearing.get(me.id) ?? [];
+  const others = hears.filter((h) => h.id !== me.id).map((h) => h.name);
+  const selfHeard = hears.some((h) => h.id === me.id);
+  const heardBy = [...hearing.entries()]
+    .filter(([id, list]) => id !== me.id && list.some((h) => h.id === me.id))
+    .map(([id]) => state.persons[id]?.name)
+    .filter(Boolean);
+  const listText = (names: (string | undefined)[]) =>
+    names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`;
   return (
     <div className="group me-panel">
-      {me.mic && (
-        <Mute big icon="mic" on={me.micMuted} label={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'} onClick={() => update({ micMuted: !me.micMuted })} />
-      )}
-      <div className="who">
-        <div className="big">{me.name}</div>
-        <div className="secondary">
-          {room ? `Dans « ${room.name} »` : 'Hors groupe'}
-          {me.micMuted ? ' · micro coupé' : ''}
+      <div className="me-head">
+        <Avatar person={me} size={40} />
+        <div className="who">
+          <div className="big">{me.name}</div>
+          <div className="secondary">
+            {room ? <>Dans <b className="room-name">{room.name}</b></> : 'Hors groupe'}
+          </div>
         </div>
+        <button type="button" className="btn small" onClick={onJoin}>Changer</button>
       </div>
-      {ear && (
-        <div className="vol">
-          <Icon name="ear" size={15} style={{ color: 'var(--secondary)', flex: 'none' }} />
-          <Slider label="Volume de mon écoute" value={ear.faderDb ?? -90} min={-90} max={10} curve="fader" format={fmtDb}
-            disabled={!online || ear.faderDb === null}
-            onChange={(db, final) => send({ t: 'mix.fader', id: ear.id, db: final && db <= -89.5 ? -144 : db })} />
-          <span className="value">{fmtDb(ear.faderDb)}</span>
-          <Mute on={ear.muted} label={ear.muted ? 'Rétablir mon écoute' : 'Couper mon écoute'} disabled={!online}
-            onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />
-        </div>
-      )}
-      <button type="button" className="btn small ghost" onClick={onJoin}>Changer</button>
+      <div className="io">
+        <section className={`io-card${me.micMuted ? ' off' : ''}`} aria-label="Mon micro">
+          <div className="io-top">
+            <span className="io-ico"><Icon name="mic" size={14} /></span>
+            <span className="io-kind">Micro · entrée</span>
+          </div>
+          {mic ? (
+            <>
+              <div className="io-name">{mic.label}{mic.stereo ? <span className="pill small">Stéréo</span> : null}</div>
+              <div className="io-sub">{mic.name || 'Voie sans nom'}</div>
+            </>
+          ) : <div className="io-name muted">{me.mic ? `${me.mic} introuvable` : 'Aucun micro'}</div>}
+          {me.mic && (
+            <div className="io-hears">
+              {me.micMuted ? 'Coupé : personne ne vous entend' : heardBy.length ? `Entendu par ${listText(heardBy)}` : 'Personne ne vous entend pour l’instant'}
+            </div>
+          )}
+          {me.mic && (
+            <div className="io-ctrl">
+              <Mute big icon="mic" on={me.micMuted} label={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'}
+                onClick={() => update({ micMuted: !me.micMuted })} />
+              <span className="secondary">{me.micMuted ? 'Micro coupé' : 'Micro ouvert'}</span>
+            </div>
+          )}
+        </section>
+        <section className={`io-card${ear?.muted ? ' off' : ''}`} aria-label="Mon écoute">
+          <div className="io-top">
+            <span className="io-ico"><Icon name="ear" size={14} /></span>
+            <span className="io-kind">Écoute · sortie</span>
+          </div>
+          {ear ? (
+            <>
+              <div className="io-name">{ear.label}<span className="pill small">{ear.stereo ? 'Stéréo' : 'Mono'}</span></div>
+              <div className="io-sub">{ear.name || 'Bus sans nom'}</div>
+            </>
+          ) : <div className="io-name muted">{me.ear ? `${me.ear} introuvable` : 'Aucune écoute'}</div>}
+          {ear && (
+            <div className="io-hears">
+              {others.length ? `Vous entendez ${listText([...others, ...(selfHeard ? ['vous-même'] : [])])}` : selfHeard ? 'Vous n’entendez que vous-même' : 'Vous n’entendez personne pour l’instant'}
+            </div>
+          )}
+          {ear && (
+            <div className="io-ctrl">
+              <Slider label="Volume de mon écoute" value={ear.faderDb ?? -90} min={-90} max={10} curve="fader" format={fmtDb}
+                disabled={!online || ear.faderDb === null}
+                onChange={(db, final) => send({ t: 'mix.fader', id: ear.id, db: final && db <= -89.5 ? -144 : db })} />
+              <span className="value">{fmtDb(ear.faderDb)}</span>
+              <Mute on={ear.muted} label={ear.muted ? 'Rétablir mon écoute' : 'Couper mon écoute'} disabled={!online}
+                onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
