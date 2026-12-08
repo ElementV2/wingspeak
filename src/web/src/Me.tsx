@@ -22,7 +22,7 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
       <Avatar person={me} size={40} />
       <div className="who">
         <div className="name">{me.name}</div>
-        <div className="where">{room ? <>Dans <b>{room.name}</b></> : 'Hors groupe'}</div>
+        <div className="where">{room ? <>Dans <b>{room.name}</b></> : 'Hors groupe · vous n’entendez personne'}</div>
       </div>
       <div className="routes">
         <span className={`route${me.micMuted ? ' off' : ''}`} title={routeText('mic', me.mic, mic)}>

@@ -262,8 +262,9 @@ test('"Parle à tous": every ear in every group, except where cut', async () => 
   engine.handle({ t: 'person.update', id: real.id, patch: { broadcast: true } }, regie);
   await wait(20);
 
-  // Heard in every group, and by the person in no group.
-  for (const ear of ['bus:2', 'bus:3', 'bus:4', 'bus:5']) expect(on('ch:1', ear)).toBe(true);
+  // Heard in every group; not by the person in no group ("Hors groupe" hears nothing).
+  for (const ear of ['bus:2', 'bus:3', 'bus:5']) expect(on('ch:1', ear)).toBe(true);
+  expect(on('ch:1', 'bus:4')).toBe(false);
   // Talking to all does not mean hearing all: the réal hears their own group only.
   expect(on('ch:5', 'bus:1')).toBe(true);
   expect(on('ch:2', 'bus:1')).toBe(false);
@@ -305,7 +306,7 @@ test('"Parle à tous": every ear in every group, except where cut', async () => 
   for (const ear of ['bus:2', 'bus:3', 'bus:4', 'bus:5']) expect(on('ch:1', ear)).toBe(false);
   engine.handle({ t: 'mix.mute', id: 'bus:1', muted: false }, regie);
   await wait(20);
-  for (const ear of ['bus:2', 'bus:3', 'bus:4', 'bus:5']) expect(on('ch:1', ear)).toBe(true);
+  for (const ear of ['bus:2', 'bus:3', 'bus:5']) expect(on('ch:1', ear)).toBe(true);
 
   // Leaving a group changes nothing for a broadcaster; turning it off brings back the group rule.
   engine.handle({ t: 'person.move', id: real.id, roomId: null }, regie);
