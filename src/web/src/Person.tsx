@@ -140,9 +140,16 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
             </div>
           )}
           {person.ear && person.mic && (
-            <div className="drow">
-              <span className="label grow">S’entendre soi-même</span>
-              <Toggle label="S’entendre soi-même" on={person.hearSelf} onChange={(hearSelf) => update({ hearSelf })} />
+            <div className="dslider">
+              <div className="drow">
+                <span className="label grow">S’entendre soi-même</span>
+                {person.hearSelf && <span className="value">{fmtDb(person.selfDb ?? person.micDb)}</span>}
+                <Toggle label="S’entendre soi-même" on={person.hearSelf} onChange={(hearSelf) => update({ hearSelf })} />
+              </div>
+              {person.hearSelf && (
+                <Slider label="Volume de sa propre voix dans son écoute" value={person.selfDb ?? person.micDb} min={-60} max={10} format={fmtDb}
+                  onChange={(selfDb, final) => final && update({ selfDb })} />
+              )}
             </div>
           )}
           {regie && person.mic && (

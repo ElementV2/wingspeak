@@ -52,6 +52,7 @@ export interface Person {
   hearSelf: boolean;    // their own mic in their own ear
   broadcast: boolean;   // heard in every room
   micDb: number;        // level of this mic in the ears of the others
+  selfDb?: number;      // level of their own mic in their own ear (hearSelf); micDb when absent
 }
 
 export interface Room {

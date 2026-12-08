@@ -600,6 +600,10 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .io-setting { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--separator); }
 .io-setting .label { color: var(--secondary); white-space: nowrap; }
 .io-setting .value { min-width: 56px; }
+.io-setting .slider { min-width: 50px; }
+.io-ctrl .label { color: var(--secondary); white-space: nowrap; }
+/* In the ear card both lines start their slider at the same place. */
+.io-card[aria-label="Mon écoute"] .label { width: 76px; flex: none; }
 
 /* ───────────── banners ───────────── */
 

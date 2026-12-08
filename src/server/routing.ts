@@ -31,7 +31,9 @@ export function computeRouting(rooms: Room[], persons: Record<string, Person>): 
       const prev = out.get(key);
       // Two people on the same strip should not happen (the app prevents it); if it does, on wins.
       if (prev && prev.on && !on) continue;
-      out.set(key, { mic: speaker.mic, ear: listener.ear, on, db: speaker.micDb });
+      // One's own voice comes back at its own level ("M'entendre"), others at their mic level.
+      const db = listener.id === speaker.id ? speaker.selfDb ?? speaker.micDb : speaker.micDb;
+      out.set(key, { mic: speaker.mic, ear: listener.ear, on, db });
     }
   }
   return out;

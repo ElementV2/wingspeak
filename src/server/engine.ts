@@ -231,6 +231,7 @@ export class Engine implements DriverHost {
       hearSelf: init.hearSelf ?? s.hearSelfDefault,
       broadcast: false,
       micDb: init.micDb ?? s.defaultMicDb,
+      selfDb: init.selfDb ?? s.defaultMicDb,
     };
     this.data.persons[p.id] = p;
     this.claimStrip('mic', p.mic, p.id);
@@ -262,7 +263,7 @@ export class Engine implements DriverHost {
       }
       case 'person.update': {
         const p = this.person(msg.id);
-        const selfFields = ['micMuted', 'hearSelf', 'micDb', 'name', 'mic', 'ear', 'color'];
+        const selfFields = ['micMuted', 'hearSelf', 'micDb', 'selfDb', 'name', 'mic', 'ear', 'color'];
         if (a.role !== 'regie') {
           this.requireSelf(a, p.id);
           if (Object.keys(msg.patch).some((k) => !selfFields.includes(k))) throw new PermissionError('Réservé à la régie');
@@ -272,6 +273,7 @@ export class Engine implements DriverHost {
         const patch = { ...msg.patch };
         if (patch.name !== undefined) patch.name = patch.name.trim().slice(0, 40) || p.name;
         if (patch.micDb !== undefined) patch.micDb = Math.max(-60, Math.min(10, Number(patch.micDb) || 0));
+        if (patch.selfDb !== undefined) patch.selfDb = Math.max(-60, Math.min(10, Number(patch.selfDb) || 0));
         Object.assign(p, patch);
         if ('mic' in patch) this.claimStrip('mic', p.mic, p.id);
         if ('ear' in patch) this.claimStrip('ear', p.ear, p.id);

@@ -105,6 +105,11 @@ describe('routing rule', () => {
     for (const ear of ['bus:1', 'bus:2', 'bus:3', 'bus:5']) expect(on('ch:4', ear)).toBe(true);
     expect(r.get('ch:4|bus:1')?.db).toBe(-6);
   });
+  test('one hears oneself at the self level, the others at the mic level', () => {
+    const m = computeRouting(rooms, { ...persons, b: { ...persons.b, micDb: -3, selfDb: -12 } });
+    expect(m.get('ch:2|bus:2')?.db).toBe(-12);
+    expect(m.get('ch:2|bus:1')?.db).toBe(-3);
+  });
   test('muted mic is off everywhere', () => {
     const m = computeRouting(rooms, { ...persons, a: { ...persons.a, micMuted: true } });
     expect(m.get('ch:1|bus:2')?.on).toBe(false);

@@ -565,12 +565,16 @@ function MePanel({ me, state, strips, online, onJoin, hearing }: {
           )}
           {ear && (
             <div className="io-setting">
-              <span className="label grow">M’entendre moi-même</span>
+              <span className="label" title="Ma propre voix dans mon écoute">M’entendre</span>
+              <Slider label="Volume de ma propre voix dans mon écoute" value={me.selfDb ?? me.micDb} min={-60} max={10} format={fmtDb}
+                disabled={!me.mic || !me.hearSelf} onChange={(selfDb, final) => final && update({ selfDb })} />
+              <span className="value">{me.hearSelf ? fmtDb(me.selfDb ?? me.micDb) : 'Coupé'}</span>
               <Toggle label="M’entendre moi-même" on={me.hearSelf} disabled={!me.mic} onChange={(hearSelf) => update({ hearSelf })} />
             </div>
           )}
           {ear && (
             <div className="io-ctrl">
+              <span className="label">Volume</span>
               <Slider label="Volume de mon écoute" value={ear.faderDb ?? -90} min={-90} max={10} curve="fader" format={fmtDb}
                 disabled={!online || ear.faderDb === null}
                 onChange={(db, final) => send({ t: 'mix.fader', id: ear.id, db: final && db <= -89.5 ? -144 : db })} />
