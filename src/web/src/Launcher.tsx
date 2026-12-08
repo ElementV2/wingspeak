@@ -21,7 +21,7 @@ const native = (action: 'ready' | 'hide' | 'quit' | 'trayMinimize', value?: unkn
 // The window WingSpeak.exe opens: a macOS-style preferences window for the person running the
 // régie PC. It is always régie (the server trusts its token), without a code.
 
-type Pane = 'home' | 'console' | 'routing' | 'presets' | 'access' | 'updates' | 'log';
+type Pane = 'home' | 'console' | 'routing' | 'presets' | 'access' | 'app' | 'log';
 
 const PANES: [Pane, IconName, string][] = [
   ['home', 'house', 'Général'],
@@ -29,7 +29,7 @@ const PANES: [Pane, IconName, string][] = [
   ['routing', 'ear', 'Écoutes'],
   ['presets', 'bookmark', 'Configs'],
   ['access', 'lock', 'Accès'],
-  ['updates', 'download', 'Mises à jour'],
+  ['app', 'gear', 'Application'],
   ['log', 'list', 'Journal'],
 ];
 
@@ -71,7 +71,7 @@ export function Launcher() {
           <button key={id} type="button" className={pane === id ? 'on' : ''} aria-current={pane === id ? 'page' : undefined} onClick={() => setPane(id)}>
             <span className="ico">
               <Icon name={icon} size={20} stroke={1.7} />
-              {id === 'updates' && updateDot && <span className="badge" aria-label="Mise à jour disponible" />}
+              {id === 'app' && updateDot && <span className="badge" aria-label="Mise à jour disponible" />}
             </span>
             {label}
           </button>
@@ -84,7 +84,18 @@ export function Launcher() {
         {pane === 'routing' && <RoutingTab settings={state.settings} set={set} />}
         {pane === 'presets' && <PresetsTab />}
         {pane === 'access' && <AccessTab hasPin={state.settings.hasPin} set={set} />}
-        {pane === 'updates' && <UpdatePanel settings={state.settings} set={set} />}
+        {pane === 'app' && (
+          <>
+            <section className="section">
+              <div className="section-title">Version et mises à jour</div>
+              <UpdatePanel settings={state.settings} set={set} />
+            </section>
+            <section className="section">
+              <div className="section-title">Démarrage et fenêtre</div>
+              <AppOptions />
+            </section>
+          </>
+        )}
         {pane === 'log' && <LogTab />}
       </main>
       {confirmQuit && <QuitSheet onClose={() => setConfirmQuit(false)} />}
@@ -224,10 +235,6 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
         <p className="caption">Les groupes se gèrent dans l’interface, ouverte dans votre navigateur.</p>
       </section>
 
-      <section className="section">
-        <div className="section-title">Application</div>
-        <AppOptions />
-      </section>
     </>
   );
 }

@@ -12,8 +12,8 @@ import { SizeHint, Webview } from './webview/index.ts';
 import { lib } from './webview/ffi.ts';
 import iconFile from '../../assets/app.ico' with { type: 'file' };
 import {
-  SC_MINIMIZE, TrayIcon, WM_CLOSE, WM_SYSCOMMAND, WM_TRAY,
-  centerWindow, popupMenu, registerMessage, setIcon, showWindow, styleWindow, subclassWindow, systemIsDark,
+  SC_MAXIMIZE, SC_MINIMIZE, TrayIcon, WM_CLOSE, WM_SYSCOMMAND, WM_TRAY,
+  centerWindow, lockWindowSize, popupMenu, registerMessage, setIcon, showWindow, styleWindow, subclassWindow, systemIsDark,
 } from './win32.ts';
 
 export const WINDOW_TITLE = 'WingSpeak';
@@ -60,11 +60,12 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
     /* default icon */
   }
 
-  const view = new Webview(false, { width: 400, height: 560, hint: SizeHint.MIN });
-  view.size = { width: 480, height: 800, hint: SizeHint.NONE };
+  // Fixed size (no resizing, no maximise), like a preferences window: the Général pane fits exactly.
+  const view = new Webview(false, { width: 480, height: 640, hint: SizeHint.FIXED });
   view.title = WINDOW_TITLE;
   const hwnd = view.unsafeWindowHandle as Pointer;
   styleWindow(hwnd, dark);
+  lockWindowSize(hwnd);
   setIcon(hwnd, icon);
   centerWindow(hwnd);
   if (opts.hidden) showWindow(hwnd, false);
@@ -99,6 +100,7 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
       else view.eval('window.__wingspeakClose && window.__wingspeakClose()');
       return 0n;
     }
+    if (msg === WM_SYSCOMMAND && (Number(wp) & 0xfff0) === SC_MAXIMIZE) return 0n; // fixed size
     if (msg === WM_SYSCOMMAND && (Number(wp) & 0xfff0) === SC_MINIMIZE && trayMinimize) {
       hide();
       return 0n;

@@ -262,3 +262,22 @@ export function popupMenu(hwnd: Pointer, items: ({ id: number; text: string; def
   u.DestroyMenu(menu);
   return cmd;
 }
+
+/** No resizing border, no maximise box: the window keeps its size. */
+export function lockWindowSize(hwnd: Pointer) {
+  try {
+    const lib = dlopen('user32.dll', {
+      GetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i64 },
+      SetWindowLongPtrW: { args: [FFIType.ptr, FFIType.i32, FFIType.i64], returns: FFIType.i64 },
+      SetWindowPos: { args: [FFIType.ptr, FFIType.ptr, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.u32], returns: FFIType.i32 },
+    }).symbols;
+    const style = BigInt(lib.GetWindowLongPtrW(hwnd, -16)); // GWL_STYLE
+    const locked = style & ~(0x00010000n | 0x00040000n); // WS_MAXIMIZEBOX | WS_THICKFRAME
+    lib.SetWindowLongPtrW(hwnd, -16, locked);
+    lib.SetWindowPos(hwnd, null, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020); // NOSIZE NOMOVE NOZORDER NOACTIVATE FRAMECHANGED
+  } catch {
+    /* keep the default frame */
+  }
+}
+
+export const SC_MAXIMIZE = 0xf030;

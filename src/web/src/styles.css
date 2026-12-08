@@ -810,3 +810,4 @@ button.row.link:hover { background: var(--hover); }
 .banner b { font-weight: 600; }
 .form { display: flex; flex-direction: column; gap: var(--gap); }
 .sheet-body > .message.tertiary { color: var(--tertiary); }
+.section > .note { margin-top: 0; }
