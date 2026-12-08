@@ -136,6 +136,7 @@ export class WingDriver extends OscDriver {
     this.write(`${p}/lvl`, [f(v)]);
     this.write(`${p}/on`, [i(on ? 1 : 0)]);
     this.noteWritten(src.id, mix.id, on, v);
+    this.verifyLater([`${p}/lvl`, `${p}/on`]);
   }
 
   setMixMute(mix: Strip, muted: boolean) {

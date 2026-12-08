@@ -209,6 +209,7 @@ export class X32Driver extends OscDriver {
       this.write(`${p}/level`, [f(level)]);
       this.write(`${p}/on`, [i(on ? 1 : 0)]);
       this.noteWritten(physId(src.kind, m), physId('bus', bus), on, x32ToDb(level));
+      this.verifyLater([`${p}/level`, `${p}/on`]);
       if (m !== src.members[0]) {
         const key = sendKey(physId(src.kind, m), String(bus));
         if (on) this.pairedSends.add(key);

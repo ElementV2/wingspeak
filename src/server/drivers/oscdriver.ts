@@ -28,6 +28,20 @@ const LOST_MS = 6000;
 const RELINK_MS = 15000;
 /** Round-trip changes smaller than this are not worth telling every client. */
 const RTT_STEP_MS = 2;
+/** A written send is read back this long after (UDP may lose a packet; the X32 pushes nothing back). */
+const VERIFY_MS = 400;
+/** A read-back that differs this soon after our write means the write did not land. */
+const SETTLE_MS = 5000;
+/** The same value written this many times without landing: the console refuses it, say so and stop. */
+const MAX_TRIES = 3;
+
+interface Written {
+  on: boolean;
+  db: number;
+  at: number;
+  tries: number;
+  warned?: boolean;
+}
 
 /**
  * The connection life every OSC console shares: socket, ping and round-trip time, lost detection
@@ -38,6 +52,10 @@ export abstract class OscDriver extends Driver {
   protected link: OscLink | null = null;
   /** Sends as last read from or written to the console, by sendKey(source, mix). */
   protected sends = new Map<string, SendState>();
+  /** Our last write of each send, to tell a lost write from a change made at the desk. */
+  private written = new Map<string, Written>();
+  private verifyQueue = new Set<string>();
+  private verifyTimer: ReturnType<typeof setTimeout> | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private lastReply = 0;
@@ -69,6 +87,8 @@ export abstract class OscDriver extends Driver {
   stop() {
     if (this.ticker) clearInterval(this.ticker);
     this.ticker = null;
+    if (this.verifyTimer) clearTimeout(this.verifyTimer);
+    this.verifyTimer = null;
     this.clearReady();
     this.link?.close();
     this.link = null;
@@ -118,6 +138,9 @@ export abstract class OscDriver extends Driver {
       this.host.log('info', `${this.dialect.name} : console en ligne`);
       this.onOnline(now);
       this.link?.clearReads();
+      // What we thought the desk had may have changed while it was away: forget it, read it all again.
+      this.sends.clear();
+      this.written.clear();
       this.refresh();
     }
     const id = this.dialect.answers.includes(m.address) ? this.dialect.identify(m) : null;
@@ -166,6 +189,26 @@ export abstract class OscDriver extends Driver {
       this.host.log('in', `${src} → ${mix} : ${next.on ? 'on' : 'off'}${next.db !== undefined ? ` ${next.db.toFixed(1)} dB` : ''}`);
     }
     this.changed('sends');
+    const w = this.written.get(key);
+    const differs = w && (next.on !== w.on || (next.db !== undefined && !this.sameLevel(next.db, w.db)));
+    if (w && differs && Date.now() - w.at < SETTLE_MS) {
+      if (w.tries < MAX_TRIES) this.changed('unapplied');
+      else if (!w.warned) {
+        w.warned = true;
+        this.host.log('error', `${this.dialect.name} : ${src} → ${mix} ne prend pas la valeur envoyée (${MAX_TRIES} essais)`);
+      }
+    }
+  }
+
+  /** Reads these addresses back a moment from now (once, however many writes asked). */
+  protected verifyLater(addresses: string[]) {
+    for (const a of addresses) this.verifyQueue.add(a);
+    if (this.verifyTimer) return;
+    this.verifyTimer = setTimeout(() => {
+      this.verifyTimer = null;
+      for (const a of this.verifyQueue) this.link?.read(a);
+      this.verifyQueue.clear();
+    }, VERIFY_MS);
   }
 
   /**
@@ -175,5 +218,10 @@ export abstract class OscDriver extends Driver {
   protected noteWritten(src: string, mix: string, on: boolean, db: number) {
     const key = sendKey(src, mix);
     this.sends.set(key, { on, db });
+    // Writing the same value again is a retry; a new value starts over.
+    const prev = this.written.get(key);
+    const now = Date.now();
+    const retry = prev && prev.on === on && this.sameLevel(prev.db, db) && now - prev.at < SETTLE_MS * 2;
+    this.written.set(key, { on, db, at: now, tries: retry ? prev.tries + 1 : 1, warned: retry ? prev.warned : false });
   }
 }

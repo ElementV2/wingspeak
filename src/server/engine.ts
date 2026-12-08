@@ -4,7 +4,7 @@ import {
   type Settings, type Strip, type Topology,
 } from '../shared/types.ts';
 import { PALETTE } from '../shared/colors.ts';
-import { Driver, type DriverHost } from './drivers/driver.ts';
+import { Driver, type ConsoleChange, type DriverHost } from './drivers/driver.ts';
 import { SimDriver } from './drivers/sim.ts';
 import { WingDriver } from './drivers/wing.ts';
 import { X32Driver } from './drivers/x32.ts';
@@ -115,8 +115,8 @@ export class Engine implements DriverHost {
   }
 
   /** DriverHost: the console changed. */
-  changed(what: 'info' | 'topology' | 'sends') {
-    if (what !== 'sends') this.events.console();
+  changed(what: ConsoleChange) {
+    if (what !== 'sends' && what !== 'unapplied') this.events.console();
     // Names, colours, faders change often; routing only depends on which strips exist.
     if (what === 'topology') {
       const t = this.driver.topology;
@@ -131,8 +131,9 @@ export class Engine implements DriverHost {
       this.queueReconcile();
     } else if (!live) this.wasReady = false;
     if (what === 'topology') this.queueReconcile();
-    if (what === 'sends' && this.data.settings.enforce && live) {
-      // Someone touched a managed send on the desk (or a scene was recalled): put ours back.
+    // A write of ours that did not land is written again, whatever "keep aligned" says; with it,
+    // so is a managed send someone touched on the desk (or a scene recalled).
+    if (live && (what === 'unapplied' || (what === 'sends' && this.data.settings.enforce))) {
       if (this.enforceTimer) clearTimeout(this.enforceTimer);
       this.enforceTimer = setTimeout(() => this.reconcile(), 150);
     }

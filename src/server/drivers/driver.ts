@@ -5,9 +5,15 @@ export interface SendState {
   db?: number;
 }
 
+/**
+ * What changed on the console. "unapplied": a send the app just wrote reads back otherwise (the
+ * packet was lost, or the desk answered with an older value): it must be written again.
+ */
+export type ConsoleChange = 'info' | 'topology' | 'sends' | 'unapplied';
+
 export interface DriverHost {
   /** Something the UI shows changed (coalesced, at most every few ms). */
-  changed(what: 'info' | 'topology' | 'sends'): void;
+  changed(what: ConsoleChange): void;
   log(dir: LogLine['dir'], text: string): void;
 }
 
@@ -40,7 +46,7 @@ export function makeStrip(kind: StripKind, index: number, label: string, rest: P
 export abstract class Driver {
   info: ConsoleInfo;
   topology: Topology = { sources: [], mixes: [] };
-  private pending = new Set<'info' | 'topology' | 'sends'>();
+  private pending = new Set<ConsoleChange>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Set by stop(): a stopped driver tells nobody anything any more. */
   protected stopped = false;
@@ -102,7 +108,7 @@ export abstract class Driver {
     this.changed('info');
   }
 
-  protected changed(what: 'info' | 'topology' | 'sends') {
+  protected changed(what: ConsoleChange) {
     if (this.stopped) return;
     this.pending.add(what);
     if (this.timer) return;

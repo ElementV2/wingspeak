@@ -219,3 +219,88 @@ test('a stopped driver tells nobody anything', async () => {
   await wait(200);
   expect(calls).toBe(after);
 });
+
+/** An X32 that keeps what it is told, answers what it is asked, and can lose packets on purpose. */
+async function lossyX32() {
+  const state = new Map<string, OscArg>();
+  const ctl = { drop: (_a: string) => false, silent: false };
+  const fake = await fakeConsole((a, args) => {
+    if (ctl.silent) return null;
+    if (a === '/xinfo') return ['/xinfo', [s('127.0.0.1'), s('X32-Test'), s('X32'), s('4.06')]];
+    if (a === '/xremote') return null;
+    if (args.length) {
+      if (ctl.drop(a)) return null; // lost on the way
+      state.set(a, args[0]!);
+      return 'set';
+    }
+    const known = state.get(a);
+    if (known) return [a, [known]];
+    if (a.endsWith('/name')) return [a, [s('')]];
+    if (a.endsWith('/color') || /link/.test(a)) return [a, [i(0)]];
+    if (a.endsWith('/mix/on')) return [a, [i(1)]];
+    if (/\/mix\/\d\d\/on$/.test(a)) return [a, [i(0)]];
+    if (a.endsWith('/level')) return [a, [f(0)]];
+    if (a.endsWith('/fader')) return [a, [f(0.75)]];
+    return null;
+  });
+  return { fake, state, ctl };
+}
+
+test('X32: a lost write is noticed within a second and written again; a refused one stops after 3 tries', async () => {
+  const { fake, state, ctl } = await lossyX32();
+  const changes: string[] = [];
+  const errors: string[] = [];
+  let d: X32Driver;
+  // Like the engine: whatever did not land is written again.
+  const h: DriverHost = {
+    changed(w) {
+      changes.push(w);
+      if (w === 'unapplied') d.setSend(d.source('ch:1')!, d.mix('bus:5')!, true, 0);
+    },
+    log(dir, text) { if (dir === 'error') errors.push(text); },
+  };
+  d = start(new X32Driver(h, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' })) as X32Driver;
+  await until(() => d.info.ready);
+
+  // The first "on" is lost: the read-back says off, it is written again and lands.
+  let lost = 1;
+  ctl.drop = (a) => a === '/ch/01/mix/05/on' && lost-- > 0;
+  d.setSend(d.source('ch:1')!, d.mix('bus:5')!, true, 0);
+  await until(() => state.get('/ch/01/mix/05/on')?.value === 1, 3000);
+  expect(changes).toContain('unapplied');
+  expect(d.getSend(d.source('ch:1')!, d.mix('bus:5')!).on).toBe(true);
+  expect(errors).toEqual([]);
+
+  // A console that never takes it: 3 tries, one clear error, then no more retries.
+  ctl.drop = (a) => a === '/ch/02/mix/06/on';
+  h.changed = (w) => {
+    changes.push(w);
+    if (w === 'unapplied') d.setSend(d.source('ch:2')!, d.mix('bus:6')!, true, 0);
+  };
+  changes.length = 0;
+  d.setSend(d.source('ch:2')!, d.mix('bus:6')!, true, 0);
+  await until(() => errors.length > 0, 5000);
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain('3 essais');
+  const tries = fake.writes.length;
+  await wait(1200);
+  expect(changes.filter((c) => c === 'unapplied')).toHaveLength(2); // tries 2 and 3
+  expect(fake.writes.length).toBe(tries); // nothing written since
+}, 20000);
+
+test('X32: after the console was away, what it really has is read again, not what we wrote meanwhile', async () => {
+  const { fake, state, ctl } = await lossyX32();
+  const d = start(new X32Driver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  await until(() => d.info.ready);
+  // The desk goes away; we write a send that never reaches it.
+  ctl.silent = true;
+  await until(() => d.info.status === 'lost', 10000);
+  d.setSend(d.source('ch:3')!, d.mix('bus:7')!, true, 0);
+  expect(d.getSend(d.source('ch:3')!, d.mix('bus:7')!).on).toBe(true);
+  await wait(200); // gone out while nobody listened
+  // It comes back without that send: the app knows it is off, so the engine will write it.
+  ctl.silent = false;
+  await until(() => d.info.status === 'online' && d.info.ready, 10000);
+  expect(state.get('/ch/03/mix/07/on')).toBeUndefined();
+  expect(d.getSend(d.source('ch:3')!, d.mix('bus:7')!).on).toBe(false);
+}, 30000);
