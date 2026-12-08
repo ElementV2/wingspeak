@@ -1,0 +1,145 @@
+import { useState } from 'react';
+import type { AppState, Person, Strip } from '../../shared/types.ts';
+import { getIdentity, send, setIdentity } from './api.ts';
+import { Avatar, type StripIndex } from './Person.tsx';
+import { Icon, Sheet, Slider, Toggle, fmtDb } from './ui.tsx';
+
+// The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
+// two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
+
+export function MeBar({ me, state, strips, online }: { me: Person; state: AppState; strips: StripIndex; online: boolean }) {
+  const [settings, setSettings] = useState(false);
+  const room = state.rooms.find((r) => r.members.includes(me.id));
+  const mic = me.mic ? strips.sources.get(me.mic) : undefined;
+  const ear = me.ear ? strips.mixes.get(me.ear) : undefined;
+  const update = (patch: Partial<Person>) => send({ t: 'person.update', id: me.id, patch });
+  const deaf = !!ear?.muted;
+  return (
+    <div className="group me-bar">
+      <Avatar person={me} size={40} />
+      <div className="who">
+        <div className="name">{me.name}</div>
+        <div className="where">{room ? <>Dans <b>{room.name}</b></> : 'Hors groupe'}</div>
+      </div>
+      <div className="routes">
+        <span className={`route${me.micMuted ? ' off' : ''}`} title={mic ? `Micro : ${mic.label}${mic.name ? ' · ' + mic.name : ''}` : 'Aucun micro'}>
+          <Icon name="mic" size={13} /> {mic ? mic.label : 'Aucun micro'}
+        </span>
+        <span className={`route${deaf ? ' off' : ''}`} title={ear ? `Écoute : ${ear.label}${ear.name ? ' · ' + ear.name : ''}` : 'Aucune écoute'}>
+          <Icon name="ear" size={13} /> {ear ? `${ear.label} · ${ear.stereo ? 'stéréo' : 'mono'}` : 'Aucune écoute'}
+        </span>
+      </div>
+      <div className="actions">
+        <button type="button" className={`big-toggle${me.micMuted ? ' on' : ''}`} disabled={!me.mic}
+          aria-pressed={me.micMuted} aria-label={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'}
+          title={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'} onClick={() => update({ micMuted: !me.micMuted })}>
+          <Icon name={me.micMuted ? 'micOff' : 'mic'} size={20} stroke={2} />
+        </button>
+        <button type="button" className={`big-toggle${deaf ? ' on' : ''}`} disabled={!ear || !online}
+          aria-pressed={deaf} aria-label={deaf ? 'Rétablir mon écoute' : 'Couper mon écoute'}
+          title={deaf ? 'Rétablir mon écoute' : 'Couper mon écoute'} onClick={() => ear && send({ t: 'mix.mute', id: ear.id, muted: !deaf })}>
+          <Icon name={deaf ? 'earOff' : 'ear'} size={20} stroke={2} />
+        </button>
+        <button type="button" className="big-toggle plain" aria-label="Réglages" title="Réglages" onClick={() => setSettings(true)}>
+          <Icon name="gear" size={20} stroke={1.8} />
+        </button>
+      </div>
+      {settings && <MySettings me={me} state={state} strips={strips} online={online} onClose={() => setSettings(false)} />}
+    </div>
+  );
+}
+
+/** Everything about me in one place: my strips and name, then the levels. */
+function MySettings({ me, state, strips, online, onClose }: { me: Person; state: AppState; strips: StripIndex; online: boolean; onClose: () => void }) {
+  const [name, setName] = useState(me.name);
+  const ear = me.ear ? strips.mixes.get(me.ear) : undefined;
+  const update = (patch: Partial<Person>) => send({ t: 'person.update', id: me.id, patch });
+  const people = Object.values(state.persons);
+  const commitName = () => {
+    const v = name.trim();
+    if (v && v !== me.name) {
+      update({ name: v });
+      const id = getIdentity();
+      if (id) setIdentity({ ...id, name: v });
+    }
+  };
+  const option = (st: Strip, field: 'mic' | 'ear') => {
+    const owner = people.find((p) => p[field] === st.id && p.id !== me.id);
+    const output = st.kind === 'bus' || st.kind === 'mtx';
+    return (
+      <option key={st.id} value={st.id} disabled={!!owner}>
+        {`${st.label}${st.name ? ' · ' + st.name : ''}${output ? (st.stereo ? ' (stéréo)' : ' (mono)') : ''}${owner ? ' — ' + owner.name : ''}`}
+      </option>
+    );
+  };
+  const leave = () => {
+    const id = getIdentity();
+    if (id) setIdentity({ ...id, personId: null });
+    onClose();
+  };
+
+  return (
+    <Sheet title="Réglages" medium onClose={() => { commitName(); onClose(); }} footer={
+      <>
+        <button type="button" className="btn ghost" onClick={leave}>Ce n’est pas moi</button>
+        <span className="spacer" />
+        <button type="button" className="btn primary" onClick={() => { commitName(); onClose(); }}>OK</button>
+      </>
+    }>
+      <section className="section">
+        <div className="section-title">Moi</div>
+        <div className="group">
+          <div className="row">
+            <span className="grow">Nom</span>
+            <input className="field wider" value={name} maxLength={30} aria-label="Nom"
+              onChange={(e) => setName(e.target.value)} onBlur={commitName}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+          </div>
+          <div className="row">
+            <span className="grow">Mon micro</span>
+            <select className="select boxed wider" value={me.mic ?? ''} aria-label="Mon micro" onChange={(e) => update({ mic: e.target.value || null })}>
+              <option value="">Aucun</option>
+              {[...strips.sources.values()].map((s) => option(s, 'mic'))}
+            </select>
+          </div>
+          <div className="row">
+            <span className="grow">Mon écoute</span>
+            <select className="select boxed wider" value={me.ear ?? ''} aria-label="Mon écoute" onChange={(e) => update({ ear: e.target.value || null })}>
+              <option value="">Aucune</option>
+              {[...strips.mixes.values()].map((s) => option(s, 'ear'))}
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-title">Niveaux</div>
+        <div className="group levels">
+          <div className="row">
+            <span className="lbl">Chez les autres</span>
+            <Slider label="Niveau de mon micro chez les autres" value={me.micDb} min={-60} max={10} format={fmtDb}
+              disabled={!me.mic} onChange={(micDb, final) => final && update({ micDb })} />
+            <span className="value">{fmtDb(me.micDb)}</span>
+            <span className="end-spacer" />
+          </div>
+          <div className="row">
+            <span className="lbl">M’entendre</span>
+            <Slider label="Volume de ma propre voix dans mon écoute" value={me.selfDb ?? me.micDb} min={-60} max={10} format={fmtDb}
+              disabled={!me.mic || !me.hearSelf} onChange={(selfDb, final) => final && update({ selfDb })} />
+            <span className="value">{me.hearSelf ? fmtDb(me.selfDb ?? me.micDb) : 'Coupé'}</span>
+            <Toggle label="M’entendre moi-même" on={me.hearSelf} disabled={!me.mic || !me.ear} onChange={(hearSelf) => update({ hearSelf })} />
+          </div>
+          <div className="row">
+            <span className="lbl">Volume du casque</span>
+            <Slider label="Volume de mon écoute" value={ear?.faderDb ?? -90} min={-90} max={10} curve="fader" format={fmtDb}
+              disabled={!ear || !online || ear.faderDb === null}
+              onChange={(db, final) => ear && send({ t: 'mix.fader', id: ear.id, db: final && db <= -89.5 ? -144 : db })} />
+            <span className="value">{fmtDb(ear?.faderDb)}</span>
+            <span className="end-spacer" />
+          </div>
+        </div>
+        <p className="note">{'« Chez les autres » : le niveau de votre micro dans leurs casques. « M’entendre » : votre propre voix dans le vôtre.'}</p>
+      </section>
+    </Sheet>
+  );
+}

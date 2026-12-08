@@ -7,6 +7,7 @@ const paths = {
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z M5.5 11a6.5 6.5 0 0 0 13 0 M12 17.5V21',
   micOff: 'M15 9.5V6a3 3 0 0 0-5.7-1.3 M9 9v3a3 3 0 0 0 4.9 2.3 M5.5 11a6.5 6.5 0 0 0 10.6 5.1 M18.4 12.5a6.4 6.4 0 0 0 .1-1.5 M12 17.5V21 M4 4l16 16',
   ear: 'M4 14v-2a8 8 0 0 1 16 0v2 M4 14a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2v-3Z M20 14a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2v-3Z',
+  earOff: 'M4 14v-2a8 8 0 0 1 12.9-6.3 M19.6 9a8 8 0 0 1 .4 3v2 M4 14a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2v-3Z M20 14a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2v-3Z M3 3l18 18',
   speaker: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z',
   speakerX: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9.5l5 5 M20.5 9.5l-5 5',
   speakerWave: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9a4.2 4.2 0 0 1 0 6 M18 6.5a7.8 7.8 0 0 1 0 11',
@@ -218,12 +219,13 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   );
 }
 
-export function Sheet({ title, children, footer, onClose, narrow, head, fixed }: {
+export function Sheet({ title, children, footer, onClose, narrow, medium, head, fixed }: {
   title: string;
   children: ReactNode;
   footer?: ReactNode;
   onClose: () => void;
   narrow?: boolean;
+  medium?: boolean;
   head?: ReactNode;
   /** Same size whatever the content (tabbed sheets: the tabs never move). */
   fixed?: boolean;
@@ -235,7 +237,7 @@ export function Sheet({ title, children, footer, onClose, narrow, head, fixed }:
   }, [onClose]);
   return createPortal(
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet${narrow ? ' narrow' : ''}${fixed ? ' fixed' : ''}`} role="dialog" aria-modal aria-label={title}>
+      <div className={`sheet${narrow ? ' narrow' : ''}${medium ? ' medium' : ''}${fixed ? ' fixed' : ''}`} role="dialog" aria-modal aria-label={title}>
         <div className="sheet-head">
           <div>{title}</div>
           {head}

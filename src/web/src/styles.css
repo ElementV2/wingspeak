@@ -574,36 +574,55 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .me-panel .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .me-panel .who .big { font-size: 17px; font-weight: 600; line-height: 1.25; }
 .me-panel .room-name { color: var(--text); font-weight: 500; }
-.me-head { display: flex; align-items: center; gap: 12px; padding: 14px var(--gap) 12px; }
-.io { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 var(--gap) var(--gap); }
-.io-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding: 12px var(--inset) var(--inset);
-  border-radius: 9px;
+/* The participant's bar (Discord's user panel): who, where, my strips, mute, deafen, settings. */
+.me-bar { display: flex; align-items: center; gap: 14px; padding: 12px 12px 12px var(--gap); }
+.me-bar .who { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.me-bar .who .name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-bar .who .where { color: var(--secondary); font-size: 12px; }
+.me-bar .who .where b { color: var(--text); font-weight: 500; }
+.me-bar .routes { flex: 1; display: flex; gap: 8px; min-width: 0; justify-content: flex-end; flex-wrap: wrap; }
+.route {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
   background: var(--field);
   border: 1px solid var(--field-border);
-  transition: border-color 0.15s, background 0.15s;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
 }
-.io-card.off { border-color: color-mix(in srgb, var(--red) 45%, transparent); background: color-mix(in srgb, var(--red) 6%, var(--field)); }
-.io-top { display: flex; align-items: center; gap: 6px; color: var(--secondary); font-size: 12px; }
-.io-ico { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); flex: none; }
-.io-kind { font-weight: 500; }
-.io-name { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-.io-name.muted { font-size: 15px; color: var(--tertiary); font-weight: 500; }
-.io-sub { color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.io-ctrl { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 12px; min-height: 48px; }
-.io-hears { color: var(--tertiary); font-size: 12px; line-height: 1.4; margin-top: 4px; }
-/* One setting per line, same height in both cards so their bottom controls line up. */
-.io-setting { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--separator); }
-.io-setting .label { color: var(--secondary); white-space: nowrap; }
-.io-setting .value { min-width: 56px; }
-.io-setting .slider { min-width: 50px; }
-.io-ctrl .label { color: var(--secondary); white-space: nowrap; }
-/* In the ear card both lines start their slider at the same place. */
-.io-card[aria-label="Mon écoute"] .label { width: 76px; flex: none; }
+.route svg { color: var(--accent); }
+.route.off { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+.route.off svg { color: var(--red); }
+.me-bar .actions { display: flex; gap: 8px; flex: none; }
+.big-toggle {
+  width: 44px;
+  height: 40px;
+  border-radius: 10px;
+  border: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: var(--control);
+  color: var(--text);
+  transition: background 0.15s, color 0.15s, filter 0.12s;
+}
+.big-toggle:hover:not(:disabled) { filter: brightness(1.15); }
+.big-toggle:disabled { opacity: 0.4; }
+.big-toggle.on { background: var(--red); color: #fff; }
+.big-toggle.plain { background: transparent; color: var(--secondary); }
+.big-toggle.plain:hover { background: var(--hover); color: var(--text); filter: none; }
+.big-toggle:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* Réglages sheet: one level per line, sliders lined up. */
+.levels .row { gap: 12px; }
+.levels .lbl { width: 116px; flex: none; color: var(--text); white-space: nowrap; }
+.levels .value { min-width: 56px; }
+.levels .end-spacer { width: 38px; flex: none; }
 
 /* ───────────── banners ───────────── */
 
@@ -649,6 +668,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   overflow: hidden;
 }
 .sheet.narrow { width: min(420px, 100%); }
+.sheet.medium { width: min(520px, 100%); }
+.field.wider, .select.boxed.wider { width: 270px; }
 /* Tabbed sheets keep their size: switching tabs never moves the tabs. */
 .sheet.fixed { width: min(640px, 100%); height: min(640px, 100%); }
 .sheet.fixed .sheet-body { flex: 1; }
@@ -777,7 +798,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .status { justify-self: center; max-width: 100%; }
   .status .hide-narrow, .status b { display: none; }
   .me-panel.empty { flex-wrap: wrap; }
-  .io { grid-template-columns: 1fr; }
+  .me-bar { flex-wrap: wrap; }
+  .me-bar .who { flex: 1; }
+  .me-bar .routes { order: 3; flex-basis: 100%; justify-content: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {
