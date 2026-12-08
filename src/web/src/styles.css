@@ -949,7 +949,6 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 .prefs-body { overflow: auto; padding: var(--pad); display: flex; flex-direction: column; gap: var(--gap); }
 
 .hero { display: flex; align-items: center; gap: var(--gap); padding: 0 4px; }
-.hero img { width: 64px; height: 64px; flex: none; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); }
 .hero .title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
 
 .notes { white-space: pre-wrap; max-height: 180px; overflow: auto; user-select: text; -webkit-user-select: text; line-height: 1.45; }

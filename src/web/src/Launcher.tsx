@@ -195,7 +195,6 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
   return (
     <>
       <div className="hero">
-        <img src="/icon.svg" alt="" />
         <div className="stack">
           <span className="title">WingSpeak</span>
           <span className="secondary">Version {APP_VERSION} · serveur en marche</span>
