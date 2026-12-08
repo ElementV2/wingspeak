@@ -11,7 +11,7 @@ import type { Pointer } from 'bun:ffi';
 import { SizeHint, Webview } from './webview/index.ts';
 import { lib } from './webview/ffi.ts';
 import iconFile from '../../assets/app.ico' with { type: 'file' };
-import { WINDOW_TITLE, localDir, openBrowser } from './desktop.ts';
+import { LAUNCHER_SIZE, WINDOW_TITLE, localDir, openBrowser } from './desktop.ts';
 import {
   SC_MAXIMIZE, SC_MINIMIZE, TrayIcon, WM_CLOSE, WM_SYSCOMMAND, WM_TRAY,
   centerWindow, lockWindowSize, popupMenu, registerMessage, setIcon, showWindow, styleWindow, subclassWindow, systemIsDark,
@@ -55,8 +55,9 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
     /* default icon */
   }
 
-  // Fixed size (no resizing, no maximise), like a preferences window: the Général pane fits exactly.
-  const view = new Webview(false, { width: 480, height: 600, hint: SizeHint.FIXED });
+  // Fixed size (no resizing, no maximise), like a preferences window: the tallest pane (Général, 640 px
+  // with the port and network rows) fits with room below its button; the others are shorter.
+  const view = new Webview(false, { width: LAUNCHER_SIZE.width, height: LAUNCHER_SIZE.height, hint: SizeHint.FIXED });
   view.title = WINDOW_TITLE;
   const hwnd = view.unsafeWindowHandle as Pointer;
   styleWindow(hwnd, dark);
