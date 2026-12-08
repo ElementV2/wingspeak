@@ -30,13 +30,17 @@ export interface Topology {
 
 export type ConsoleStatus = 'off' | 'connecting' | 'online' | 'lost';
 
-export interface ConsoleInfo {
+/** Who a console says it is (to a discovery scan and to the driver's ping). */
+export interface ConsoleIdentity {
+  ip: string;
+  name: string;      // console name set by the user
+  model: string;     // "WING Compact", "X32", "M32"…
+  firmware: string;
+}
+
+export interface ConsoleInfo extends ConsoleIdentity {
   status: ConsoleStatus;
   kind: ConsoleKind;
-  model: string;     // "WING Compact", "X32", "M32"…
-  name: string;      // console name set by the user
-  ip: string;
-  firmware: string;
   ready: boolean;    // first full read finished
   rttMs: number | null;
   error: string | null;
@@ -53,6 +57,8 @@ export interface Person {
   broadcast: boolean;   // heard in every room
   micDb: number;        // level of this mic in the ears of the others
   selfDb?: number;      // level of their own mic in their own ear (hearSelf); micDb when absent
+  /** Whether the mic was muted before their ear was cut (Discord's deafen), to give it back as it was. */
+  micBeforeDeaf?: boolean;
   /** Their own mix, as on Discord: other person id → dB added in this ear (≤ MUTE_DB: not heard). */
   listen?: Record<string, number>;
 }
@@ -125,12 +131,8 @@ export interface ClientPresence {
   dragging: string | null; // person id being dragged
 }
 
-export interface ScanResult {
+export interface ScanResult extends ConsoleIdentity {
   kind: 'wing' | 'x32';
-  ip: string;
-  name: string;
-  model: string;
-  firmware: string;
 }
 
 export interface LogLine {
@@ -187,3 +189,8 @@ export const MIN_DB = -144;
 /** A per-listener volume at or below this means "I don't hear this person". */
 export const LISTEN_MUTE_DB = -100;
 export const MAX_SEND_DB = 10;
+
+/** Any level the app sends to the console: −∞ (−144) to +10 dB; not a number counts as 0 dB. */
+export function clampDb(db: number): number {
+  return Math.max(MIN_DB, Math.min(MAX_SEND_DB, Number(db) || 0));
+}

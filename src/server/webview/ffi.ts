@@ -1,6 +1,6 @@
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import fs from "node:fs";
-import os from "node:os";
+import { localDir } from "../desktop.ts";
 import path from "node:path";
 import dllPath from "./libwebview.dll" with { type: "file" };
 
@@ -27,10 +27,9 @@ export function unload() {
 const libFile = (() => {
   if (process.env.WEBVIEW_PATH) return process.env.WEBVIEW_PATH;
   if (!/\$bunfs|~BUN/.test(dllPath)) return dllPath; // running from sources
-  const dir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), "WingSpeak");
-  const out = path.join(dir, `libwebview-${WEBVIEW_DLL_VERSION}.dll`);
+  const out = path.join(localDir, `libwebview-${WEBVIEW_DLL_VERSION}.dll`);
   if (!fs.existsSync(out)) {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(localDir, { recursive: true });
     fs.writeFileSync(out, fs.readFileSync(dllPath));
   }
   return out;

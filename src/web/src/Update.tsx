@@ -1,9 +1,7 @@
 import { useState } from 'react';
 import type { Settings } from '../../shared/types.ts';
-import { send, useSnap } from './api.ts';
-import { Icon, Toggle } from './ui.tsx';
-
-const dateTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+import { send, updateSettings, useSnap } from './api.ts';
+import { Icon, Toggle, fmtDateTime } from './ui.tsx';
 
 /** "A new version is out" at the top of the board, for the régie; "updating" for everyone. */
 export function UpdateBanner() {
@@ -47,7 +45,7 @@ export function UpdateBanner() {
   );
 }
 
-export function UpdatePanel({ settings, set }: { settings: Settings; set: (p: Partial<Settings>) => void }) {
+export function UpdatePanel({ settings }: { settings: Settings }) {
   const u = useSnap((s) => s.update);
   const status = !u ? '' : {
     idle: 'Pas encore vérifié',
@@ -68,7 +66,7 @@ export function UpdatePanel({ settings, set }: { settings: Settings; set: (p: Pa
         <div className="row tall">
           <div className="stack grow">
             <span style={u?.stage === 'error' ? { color: 'var(--red)' } : undefined}>{status}</span>
-            {u?.checkedAt && <span className="hint">Dernière vérification : {dateTime.format(u.checkedAt)}</span>}
+            {u?.checkedAt && <span className="hint">Dernière vérification : {fmtDateTime.format(u.checkedAt)}</span>}
           </div>
           {u?.stage === 'available' && u.canInstall ? (
             <button type="button" className="btn primary" onClick={() => send({ t: 'update.install' })}>Mettre à jour</button>
@@ -87,7 +85,7 @@ export function UpdatePanel({ settings, set }: { settings: Settings; set: (p: Pa
             <span>Rechercher au lancement</span>
             <span className="hint">Regarde les dernières versions publiées sur GitHub à chaque ouverture, puis toutes les 12 heures.</span>
           </div>
-          <Toggle label="Rechercher au lancement" on={settings.autoUpdate} onChange={(autoUpdate) => set({ autoUpdate })} />
+          <Toggle label="Rechercher au lancement" on={settings.autoUpdate} onChange={(autoUpdate) => updateSettings({ autoUpdate })} />
         </div>
       </div>
       <p className="note">

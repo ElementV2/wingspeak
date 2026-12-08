@@ -106,6 +106,18 @@ export const i = (value: number): OscArg => ({ type: 'i', value });
 export const f = (value: number): OscArg => ({ type: 'f', value });
 export const s = (value: string): OscArg => ({ type: 's', value });
 
+/** The k-th argument as text, or undefined when it is not a string. */
+export function strArg(args: OscArg[], k = 0): string | undefined {
+  const a = args[k];
+  return a?.type === 's' ? a.value : undefined;
+}
+
+/** The k-th argument as a number, or undefined when it is not an int or a float. */
+export function numArg(args: OscArg[], k = 0): number | undefined {
+  const a = args[k];
+  return a?.type === 'i' || a?.type === 'f' ? a.value : undefined;
+}
+
 /** Readable one-line form for the log. */
 export function describe(m: OscMessage): string {
   const args = m.args

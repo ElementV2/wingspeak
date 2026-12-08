@@ -1,5 +1,7 @@
-import type {
-  AppState, ClientMsg, ConsoleInfo, LogLine, Person, Role, Room, ScanResult, Settings, Strip, Topology,
+import {
+  clampDb,
+  type AppState, type ClientMsg, type ConsoleInfo, type LogLine, type Person, type Role, type Room, type ScanResult,
+  type Settings, type Strip, type Topology,
 } from '../shared/types.ts';
 import { PALETTE } from '../shared/colors.ts';
 import { Driver, type DriverHost } from './drivers/driver.ts';
@@ -8,7 +10,7 @@ import { WingDriver } from './drivers/wing.ts';
 import { X32Driver } from './drivers/x32.ts';
 import { scanConsoles } from './discovery.ts';
 import { resolveNic } from './network.ts';
-import { computeRouting, type Desired } from './routing.ts';
+import { computeRouting, type Desired } from '../shared/routing.ts';
 import type { Store, StoredSettings } from './store.ts';
 
 export interface Actor {
@@ -26,6 +28,11 @@ export interface EngineEvents {
 }
 
 const uid = () => crypto.randomUUID().replace(/-/g, '').slice(0, 10);
+
+/** Names of people, groups and configurations: trimmed, at most 40 characters, never empty. */
+function cleanName(name: string | undefined, fallback: string): string {
+  return name?.trim().slice(0, 40) || fallback;
+}
 
 export class PermissionError extends Error {}
 
@@ -196,20 +203,30 @@ export class Engine implements DriverHost {
     this.data.lobby = this.data.lobby.filter((m) => m !== personId);
   }
 
+  private room(id: string): Room {
+    const r = this.data.rooms.find((x) => x.id === id);
+    if (!r) throw new Error('Groupe introuvable');
+    return r;
+  }
+
   private place(personId: string, roomId: string | null, index: number) {
-    this.detach(personId);
-    const list = roomId === null ? this.data.lobby : this.data.rooms.find((r) => r.id === roomId)?.members;
-    if (!list) throw new Error('Groupe introuvable');
+    if (roomId !== null) this.room(roomId); // an unknown group changes nothing
+    this.detach(personId); // detach rebuilds the lists: take the target after it
+    const list = roomId === null ? this.data.lobby : this.room(roomId).members;
     const at = Math.max(0, Math.min(index, list.length));
     list.splice(at, 0, personId);
   }
 
+  /** Who else uses this strip as their mic (or ear). */
+  private otherOwner(field: 'mic' | 'ear', stripId: string | null | undefined, ownerId: string | null): Person | undefined {
+    if (!stripId) return undefined;
+    return Object.values(this.data.persons).find((p) => p.id !== ownerId && p[field] === stripId);
+  }
+
   /** One strip belongs to one person: assigning it takes it from whoever had it. */
   private claimStrip(field: 'mic' | 'ear', stripId: string | null, ownerId: string) {
-    if (!stripId) return;
-    for (const p of Object.values(this.data.persons)) {
-      if (p.id !== ownerId && p[field] === stripId) p[field] = null;
-    }
+    const other = this.otherOwner(field, stripId, ownerId);
+    if (other) other[field] = null;
   }
 
   private stripName(id: string | null | undefined): string {
@@ -223,7 +240,7 @@ export class Engine implements DriverHost {
     const n = Object.keys(this.data.persons).length;
     const p: Person = {
       id: uid(),
-      name: init.name?.trim() || this.stripName(init.mic) || this.stripName(init.ear) || 'Nouvelle personne',
+      name: cleanName(init.name, this.stripName(init.mic) || this.stripName(init.ear) || 'Nouvelle personne'),
       color: init.color ?? n % PALETTE.length,
       mic: init.mic ?? null,
       ear: init.ear ?? null,
@@ -240,10 +257,26 @@ export class Engine implements DriverHost {
     return p;
   }
 
+  /**
+   * Discord's rules, applied here once for everyone (the person, the régie, any device):
+   * cutting someone's ear also cuts their mic; giving the ear back gives the mic back as it was
+   * before; opening the mic of someone whose ear is cut gives the ear back too.
+   */
+  private setDeaf(p: Person, ear: Strip, deaf: boolean) {
+    if (deaf) {
+      if (!ear.muted) p.micBeforeDeaf = p.micMuted;
+      if (p.mic) p.micMuted = true;
+      this.driver.setMixMute(ear, true);
+    } else {
+      this.driver.setMixMute(ear, false);
+      if (p.micBeforeDeaf !== undefined && p.mic) p.micMuted = p.micBeforeDeaf;
+      delete p.micBeforeDeaf;
+    }
+  }
+
   /** For people setting themselves up: a strip somebody else uses is not theirs to take. */
   private ensureFree(field: 'mic' | 'ear', stripId: string | null | undefined, ownerId: string | null) {
-    if (!stripId) return;
-    const other = Object.values(this.data.persons).find((p) => p.id !== ownerId && p[field] === stripId);
+    const other = this.otherOwner(field, stripId, ownerId);
     if (other) throw new PermissionError(`${field === 'mic' ? 'Ce micro' : 'Cette écoute'} est déjà à ${other.name}`);
   }
 
@@ -272,10 +305,16 @@ export class Engine implements DriverHost {
           if ('ear' in msg.patch) this.ensureFree('ear', msg.patch.ear, p.id);
         }
         const patch = { ...msg.patch };
-        if (patch.name !== undefined) patch.name = patch.name.trim().slice(0, 40) || p.name;
-        if (patch.micDb !== undefined) patch.micDb = Math.max(-144, Math.min(10, Number(patch.micDb) || 0));
-        if (patch.selfDb !== undefined) patch.selfDb = Math.max(-144, Math.min(10, Number(patch.selfDb) || 0));
+        if (patch.name !== undefined) patch.name = cleanName(patch.name, p.name);
+        if (patch.micDb !== undefined) patch.micDb = clampDb(patch.micDb);
+        if (patch.selfDb !== undefined) patch.selfDb = clampDb(patch.selfDb);
         Object.assign(p, patch);
+        // Opening the mic while the ear is cut gives the ear back too.
+        if (patch.micMuted === false) {
+          const ear = p.ear ? this.driver.mix(p.ear) : undefined;
+          if (ear?.muted) this.setDeaf(p, ear, false);
+          delete p.micBeforeDeaf;
+        }
         if ('mic' in patch) this.claimStrip('mic', p.mic, p.id);
         if ('ear' in patch) this.claimStrip('ear', p.ear, p.id);
         return this.changedState();
@@ -297,15 +336,14 @@ export class Engine implements DriverHost {
       case 'room.create': {
         // Like Discord: anyone opens a group, and whoever opens it from their own seat goes in.
         const n = this.data.rooms.length;
-        const room: Room = { id: uid(), name: msg.name?.trim().slice(0, 40) || `Groupe ${n + 1}`, color: (n + 3) % PALETTE.length, members: [] };
+        const room: Room = { id: uid(), name: cleanName(msg.name, `Groupe ${n + 1}`), color: (n + 3) % PALETTE.length, members: [] };
         this.data.rooms.push(room);
         if (msg.join && a.personId && this.data.persons[a.personId]) this.place(a.personId, room.id, Infinity);
         return this.changedState();
       }
       case 'room.update': {
-        const r = this.data.rooms.find((x) => x.id === msg.id);
-        if (!r) throw new Error('Groupe introuvable');
-        if (msg.patch.name !== undefined) r.name = msg.patch.name.trim().slice(0, 40) || r.name;
+        const r = this.room(msg.id);
+        if (msg.patch.name !== undefined) r.name = cleanName(msg.patch.name, r.name);
         if (msg.patch.color !== undefined) r.color = msg.patch.color;
         return this.changedState();
       }
@@ -332,18 +370,26 @@ export class Engine implements DriverHost {
         this.person(msg.speaker);
         const listen = { ...(p.listen ?? {}) };
         if (msg.db === null || Math.abs(msg.db) < 0.05) delete listen[msg.speaker];
-        else listen[msg.speaker] = Math.max(-144, Math.min(10, Number(msg.db) || 0));
+        else listen[msg.speaker] = clampDb(msg.db);
         p.listen = listen;
         return this.changedState();
       }
       case 'mix.fader':
       case 'mix.mute': {
-        const owner = Object.values(this.data.persons).find((p) => p.ear === msg.id);
+        const owner = this.otherOwner('ear', msg.id, null);
         if (a.role !== 'regie' && (!owner || owner.id !== a.personId)) throw new PermissionError('Vous ne pouvez régler que votre écoute');
         const mix = this.driver.mix(msg.id);
         if (!mix) throw new Error('Sortie introuvable');
-        if (msg.t === 'mix.fader') this.driver.setMixFader(mix, Math.max(-144, Math.min(10, msg.db)));
-        else this.driver.setMixMute(mix, msg.muted);
+        if (msg.t === 'mix.fader') {
+          this.driver.setMixFader(mix, clampDb(msg.db));
+          return;
+        }
+        // A person's ear: the deafen rules (mic follows). Any other mix: a plain mute.
+        if (owner) {
+          this.setDeaf(owner, mix, msg.muted);
+          return this.changedState();
+        }
+        this.driver.setMixMute(mix, msg.muted);
         return;
       }
       case 'settings.update': {
@@ -401,7 +447,7 @@ export class Engine implements DriverHost {
       case 'preset.save': {
         this.requireRegie(a);
         const snap = structuredClone({ rooms: this.data.rooms, lobby: this.data.lobby, persons: this.data.persons });
-        const name = msg.name.trim().slice(0, 40) || `Configuration ${this.data.presets.length + 1}`;
+        const name = cleanName(msg.name, `Configuration ${this.data.presets.length + 1}`);
         const existing = this.data.presets.find((p) => p.name === name);
         if (existing) Object.assign(existing, snap, { savedAt: Date.now() });
         else this.data.presets.push({ id: uid(), name, savedAt: Date.now(), ...snap });

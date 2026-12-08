@@ -1,21 +1,12 @@
 import { useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { LISTEN_MUTE_DB, type ClientPresence, type Person, type Strip } from '../../shared/types.ts';
+import { LISTEN_MUTE_DB, type ClientPresence, type Person } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
-import { send } from './api.ts';
+import { movePerson, send, updatePerson } from './api.ts';
+import { toggleEar, toggleMic } from './audio.ts';
+import { EarVolumeRow, SelfMonitorRow } from './Controls.tsx';
+import { StripOptions, type StripIndex } from './strips.tsx';
 import { EditableText, Icon, Menu, Mute, DbSlider, Toggle, fmtDb, initials, type IconName, type MenuItem } from './ui.tsx';
-
-export interface StripIndex {
-  sources: Map<string, Strip>;
-  mixes: Map<string, Strip>;
-  owner: Map<string, Person>; // strip id → person using it
-}
-
-/** A strip in a list of choices: "Bus 1 — Réal" when someone has it, "Bus 16 — Ear invité" otherwise. */
-export function stripChoice(st: Strip, owner?: string): string {
-  const extra = owner ?? st.name.trim();
-  return extra ? `${st.label} — ${extra}` : st.label;
-}
 
 export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'color'>; size?: number }) {
   return (
@@ -55,10 +46,10 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
   // Settings on the rows are the régie's tools. A participant sets everything in the panel at
   // the top; in the groups their row only shows them (and can be dragged).
   const editable = regie;
-  const update = (patch: Partial<Person>) => send({ t: 'person.update', id: person.id, patch });
+  const update = (patch: Partial<Person>) => updatePerson(person.id, patch);
 
-  // As on Discord, the régie mutes people, it does not take their strips away.
-  // Cutting someone's ear (deafen) also cuts their mic; giving it back gives both back.
+  // As on Discord, the régie mutes people, it does not take their strips away
+  // (the rules between mic and ear are the server's, see audio.ts).
   const deaf = !!ear?.muted;
   const menuItems: MenuItem[] = [
     { label: open ? 'Masquer les réglages' : 'Afficher les réglages', icon: 'chevron', onClick: () => setOpen(!open) },
@@ -66,18 +57,15 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
     ...(person.mic ? [{
       label: person.micMuted ? 'Rétablir le micro' : 'Couper le micro',
       icon: (person.micMuted ? 'mic' : 'micOff') as IconName,
-      onClick: () => update({ micMuted: !person.micMuted }),
+      onClick: () => toggleMic(person),
     }] : []),
     ...(ear ? [{
       label: deaf ? 'Rétablir l’écoute' : 'Couper l’écoute',
       icon: (deaf ? 'ear' : 'earOff') as IconName,
-      onClick: () => {
-        send({ t: 'mix.mute', id: ear.id, muted: !deaf });
-        if (person.mic && person.micMuted === deaf) update({ micMuted: !deaf });
-      },
+      onClick: () => toggleEar(ear),
     }] : []),
     { separator: true },
-    { label: 'Sortir du groupe', icon: 'person', onClick: () => send({ t: 'person.move', id: person.id, roomId: null, index: 1e9 }) },
+    { label: 'Sortir du groupe', icon: 'person', onClick: () => movePerson(person.id, null) },
     { swatches: { colors: PALETTE, onPick: (color) => update({ color }) } },
     { separator: true },
     { label: 'Supprimer', icon: 'trash', danger: true, onClick: () => send({ t: 'person.delete', id: person.id }) },
@@ -135,7 +123,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
           )}
           {person.mic && (editable ? (
             <Mute icon="mic" on={person.micMuted} label={person.micMuted ? 'Rétablir le micro' : 'Couper le micro'}
-              onClick={() => update({ micMuted: !person.micMuted })} />
+              onClick={() => toggleMic(person)} />
           ) : (
             // Someone else's mic: its state, not a button one cannot press.
             <span className={`mic-state${person.micMuted ? ' off' : ''}`} role="img" aria-label={person.micMuted ? 'Micro coupé' : 'Micro ouvert'}
@@ -173,19 +161,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
               </span>
             </div>
           )}
-          {person.ear && person.mic && (
-            <div className="dslider">
-              <div className="drow">
-                <span className="label grow">S’entendre soi-même</span>
-                {person.hearSelf && <span className="value">{fmtDb(person.selfDb ?? person.micDb)}</span>}
-                <Toggle label="S’entendre soi-même" on={person.hearSelf} onChange={(hearSelf) => update({ hearSelf })} />
-              </div>
-              {person.hearSelf && (
-                <DbSlider label="Volume de sa propre voix dans son écoute" value={person.selfDb ?? person.micDb}
-                  onChange={(selfDb) => update({ selfDb })} />
-              )}
-            </div>
-          )}
+          {person.ear && person.mic && <SelfMonitorRow person={person} label="S’entendre" />}
           {regie && person.mic && (
             <div className="drow">
               <span className="label grow">Parle à tous les groupes</span>
@@ -202,18 +178,7 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
               <DbSlider label="Niveau du micro dans les écoutes" value={person.micDb} onChange={(micDb) => update({ micDb })} />
             </div>
           )}
-          {person.ear && ear && (
-            <div className="dslider">
-              <div className="drow">
-                <span className="label grow" title="Le volume du bus de cette écoute">Volume de l’écoute</span>
-                <span className="value">{fmtDb(ear.faderDb)}</span>
-                <Mute on={ear.muted} label={ear.muted ? 'Rétablir l’écoute' : 'Couper l’écoute'} disabled={!online}
-                  onClick={() => send({ t: 'mix.mute', id: ear.id, muted: !ear.muted })} />
-              </div>
-              <DbSlider label="Volume de l’écoute" value={ear.faderDb} disabled={!online || ear.faderDb === null}
-                onChange={(db) => send({ t: 'mix.fader', id: ear.id, db })} />
-            </div>
-          )}
+          {person.ear && ear && <EarVolumeRow ear={ear} online={online} label="Volume de l’écoute" />}
           {!person.mic && !person.ear && <span className="label">Aucun micro ni écoute attribué.</span>}
         </div>
       )}
@@ -230,20 +195,13 @@ function StripSelect({ kind, value, strips, owner, onChange, regie }: {
   owner: string;
   onChange: (v: string | null) => void;
 }) {
-  const list = [...(kind === 'mic' ? strips.sources : strips.mixes).values()];
   return (
     <label className="pill">
       <Icon name={kind} size={12} />
-      <select className="select"
-        aria-label={kind === 'mic' ? 'Micro' : 'Écoute'}
+      <select className="select" aria-label={kind === 'mic' ? 'Micro' : 'Écoute'}
         value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-        <option value="">{kind === 'mic' ? 'Aucun micro' : 'Aucune écoute'}</option>
-        {list.map((st) => {
-          const who = strips.owner.get(st.id);
-          const taken = who && who.id !== owner ? ` — ${who.name}` : '';
-          // Only the régie may take a strip from someone else.
-          return <option key={st.id} value={st.id} disabled={!!taken && !regie}>{stripChoice(st, taken ? who!.name : undefined)}</option>;
-        })}
+        {/* Only the régie may take a strip from someone else. */}
+        <StripOptions kind={kind} index={strips} self={owner} none={kind === 'mic' ? 'Aucun micro' : 'Aucune écoute'} lockTaken={!regie} />
       </select>
     </label>
   );

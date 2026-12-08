@@ -1,8 +1,9 @@
 import type { Strip } from '../../shared/types.ts';
 import { x32Color } from '../../shared/colors.ts';
-import { describe, f, i, type OscArg, type OscMessage } from '../osc.ts';
-import { OscLink } from '../udp.ts';
-import { Driver, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
+import { f, i, numArg, strArg, type OscMessage } from '../osc.ts';
+import { sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
+import { parseXinfo } from './identity.ts';
+import { OscDriver } from './oscdriver.ts';
 import { dbToX32, x32ToDb } from './x32law.ts';
 
 // X32 and M32 (full, Compact, Producer, Rack, Core): OSC on UDP 10023, two-digit paths.
@@ -13,8 +14,9 @@ import { dbToX32, x32ToDb } from './x32law.ts';
 // /xremote (renewed every < 10 s) makes the console push changes made elsewhere.
 // Channels cannot feed matrices on X32: personal mixes are the 16 buses only.
 
-const PORT = 10023;
 const pad = (n: number) => String(n).padStart(2, '0');
+/** One physical strip ("ch:3", "bus:7"); a logical stereo strip spans two. */
+const physId = (kind: string, n: number) => `${kind}:${n}`;
 
 type SrcKind = 'ch' | 'aux';
 const SRC_PATH: Record<SrcKind, string> = { ch: 'ch', aux: 'auxin' };
@@ -27,77 +29,38 @@ interface Phys {
   fader?: number;  // dB, buses only
 }
 
-const MODELS: Record<string, string> = {
-  X32: 'X32', X32C: 'X32 Compact', X32P: 'X32 Producer', X32RACK: 'X32 Rack', X32CORE: 'X32 Core',
-  M32: 'M32', M32C: 'M32C', M32R: 'M32R', M32LIVE: 'M32 Live',
-};
-
-export class X32Driver extends Driver {
-  private link: OscLink | null = null;
-  private ticker: ReturnType<typeof setInterval> | null = null;
+export class X32Driver extends OscDriver {
   private links = { ch: new Array<boolean>(16).fill(false), aux: new Array<boolean>(4).fill(false), bus: new Array<boolean>(8).fill(false) };
   private phys = new Map<string, Phys>(); // "ch:3", "aux:1", "bus:7"
-  private sends = new Map<string, SendState>(); // "ch:3|7" physical channel → physical bus
-  private lastReply = 0;
-  private lastPing = 0;
-  private pingSent = 0;
   private lastRemote = 0;
   private lastFull = 0;
   private sendReplies = 0;
-  private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private rebuildQueued = false;
 
-  constructor(host: DriverHost, private opts: DriverOptions) {
-    super(host, 'x32', opts.ip);
+  constructor(host: DriverHost, opts: DriverOptions) {
+    super(host, 'x32', opts, { name: 'X32/M32', port: 10023, ping: '/xinfo', burst: 8, gapMs: 5, readyAfterMs: 6000 });
     this.rebuild();
   }
 
-  start() {
-    this.setInfo({ status: 'connecting', error: null });
-    this.link = new OscLink(this.opts.ip, this.opts.port ?? PORT, (m) => this.onMessage(m), (e) => this.onError(e), 8, 5, this.opts.localAddress);
-    this.host.log('info', `X32/M32 : connexion à ${this.opts.ip}:${PORT} (OSC)`);
-    this.ticker = setInterval(() => this.tick(), 250);
-    this.tick();
-  }
-
-  stop() {
-    if (this.ticker) clearInterval(this.ticker);
-    if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.link?.close();
-    this.link = null;
-    this.setInfo({ status: 'off', ready: false });
-  }
-
-  private onError(e: Error) {
-    this.setInfo({ error: e.message });
-    this.host.log('error', `X32 : ${e.message}`);
-  }
-
-  private tick() {
-    const now = Date.now();
-    if (now - this.lastPing >= 2000) {
-      this.lastPing = now;
-      this.pingSent = now;
-      this.link?.now('/xinfo');
-    }
-    const online = this.info.status === 'online';
-    if (online && now - this.lastReply > 6000) {
-      this.setInfo({ status: 'lost', ready: false, rttMs: null });
-      this.host.log('error', 'X32 : la console ne répond plus');
-    }
-    if (!online) return;
-    if (now - this.lastRemote >= 8000) {
-      this.lastRemote = now;
-      this.link?.now('/xremote');
-    }
+  protected poll(now: number) {
+    if (now - this.lastRemote >= 8000) this.remote(now);
     if (now - this.lastFull >= 60000) this.readAll();
+  }
+
+  /** Asks the console to push changes made elsewhere for the next 10 s. */
+  private remote(now: number) {
+    this.lastRemote = now;
+    this.link?.now('/xremote');
+  }
+
+  protected onOnline(now: number) {
+    this.remote(now);
   }
 
   refresh() {
     this.sendReplies = 0;
     this.readAll();
-    if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.readyTimer = setTimeout(() => this.setInfo({ ready: true }), 6000);
+    this.armReady();
   }
 
   private readAll() {
@@ -130,29 +93,12 @@ export class X32Driver extends Driver {
     return p;
   }
 
-  private onMessage(m: OscMessage) {
-    const now = Date.now();
-    this.lastReply = now;
-    if (this.info.status !== 'online') {
-      this.setInfo({ status: 'online', error: null });
-      this.host.log('info', 'X32 : console en ligne');
-      this.lastRemote = now;
-      this.link?.now('/xremote');
-      this.refresh();
-    }
+  protected handle(m: OscMessage) {
     const a = m.address;
-    const sv = (k: number) => (m.args[k]?.type === 's' ? (m.args[k].value as string) : '');
-    const nv = (k = 0) => {
-      const x = m.args[k];
-      return x && (x.type === 'i' || x.type === 'f') ? x.value : undefined;
-    };
-    if (a === '/xinfo' || a === '/info') {
-      if (this.pingSent && a === '/xinfo') this.setInfo({ rttMs: now - this.pingSent });
-      this.pingSent = 0;
-      if (a === '/xinfo') {
-        const model = sv(2).toUpperCase();
-        this.setInfo({ ip: sv(0) || this.opts.ip, name: sv(1), model: MODELS[model] ?? (model || 'X32'), firmware: sv(3) });
-      }
+    const nv = () => numArg(m.args);
+    if (a === '/xinfo') {
+      const id = parseXinfo(m.args);
+      this.setInfo({ ...id, ip: id.ip || this.opts.ip });
       return;
     }
     let r = /^\/config\/(chlink|auxlink|buslink)\/(\d+)-\d+$/.exec(a);
@@ -170,9 +116,9 @@ export class X32Driver extends Driver {
     r = /^\/(ch|auxin|bus)\/(\d\d)\/(config\/name|config\/color|mix\/on|mix\/fader)$/.exec(a);
     if (r) {
       const kind = r[1] === 'auxin' ? 'aux' : r[1]!;
-      const p = this.physOf(`${kind}:${Number(r[2])}`);
+      const p = this.physOf(physId(kind, Number(r[2])));
       const before = JSON.stringify(p);
-      if (r[3] === 'config/name') p.name = sv(0);
+      if (r[3] === 'config/name') p.name = strArg(m.args) ?? '';
       else if (r[3] === 'config/color') p.color = nv() ?? 0;
       else if (r[3] === 'mix/on') p.on = (nv() ?? 1) >= 0.5;
       else p.fader = x32ToDb(nv() ?? 0);
@@ -183,17 +129,9 @@ export class X32Driver extends Driver {
     if (r) {
       const v = nv();
       if (v === undefined) return;
-      const key = `${r[1] === 'auxin' ? 'aux' : 'ch'}:${Number(r[2])}|${Number(r[3])}`;
-      const prev = this.sends.get(key) ?? {};
-      const next: SendState = r[4] === 'on' ? { ...prev, on: v >= 0.5 } : { ...prev, db: x32ToDb(v) };
       this.sendReplies++;
       if (!this.info.ready && this.sendReplies >= 40 * 16 * 2) this.setInfo({ ready: true });
-      if (next.on === prev.on && (next.db === prev.db || (prev.db !== undefined && next.db !== undefined && Math.abs(prev.db - next.db) < 0.05))) return;
-      this.sends.set(key, next);
-      if ((r[4] === 'on' && prev.on !== undefined) || (r[4] === 'level' && prev.db !== undefined)) {
-        this.host.log('in', describe(m));
-      }
-      this.changed('sends');
+      this.storeSend(physId(r[1] === 'auxin' ? 'aux' : 'ch', Number(r[2])), physId('bus', Number(r[3])), r[4] === 'on' ? { on: v >= 0.5 } : { db: x32ToDb(v) });
     }
   }
 
@@ -215,8 +153,8 @@ export class X32Driver extends Driver {
         const pair = links[Math.floor((n - 1) / 2)];
         if (pair && n % 2 === 0) continue;
         const members = pair ? [n, n + 1] : [n];
-        const a = this.phys.get(`${kind}:${n}`);
-        const b = pair ? this.phys.get(`${kind}:${n + 1}`) : undefined;
+        const a = this.phys.get(physId(kind, n));
+        const b = pair ? this.phys.get(physId(kind, n + 1)) : undefined;
         const name = a?.name || b?.name || '';
         out.push({
           id: `${kind}:${n}`, kind, index: n, members,
@@ -236,15 +174,10 @@ export class X32Driver extends Driver {
 
   getSend(src: Strip, mix: Strip): SendState {
     const bus = mix.members[0]!;
-    const states = src.members.map((m) => this.sends.get(`${src.kind}:${m}|${bus}`));
+    const states = src.members.map((m) => this.sends.get(sendKey(physId(src.kind, m), physId('bus', bus))));
     const first = states[0] ?? {};
     const on = states.every((st) => st?.on !== undefined) ? states.every((st) => st!.on) : undefined;
     return { on, db: first.db };
-  }
-
-  private write(address: string, args: OscArg[]) {
-    this.link?.write(address, args);
-    this.host.log('out', describe({ address, args }));
   }
 
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {
@@ -254,15 +187,14 @@ export class X32Driver extends Driver {
       const p = `/${SRC_PATH[src.kind as SrcKind]}/${pad(m)}/mix/${pad(bus)}`;
       if (on) this.write(`${p}/level`, [f(dbToX32(db))]);
       this.write(`${p}/on`, [i(on ? 1 : 0)]);
-      const key = `${src.kind}:${m}|${bus}`;
-      this.sends.set(key, { ...this.sends.get(key), on, ...(on ? { db } : {}) });
+      this.noteWritten(physId(src.kind, m), physId('bus', bus), on, db);
     }
   }
 
   setMixMute(mix: Strip, muted: boolean) {
     for (const m of mix.members) {
       this.write(`/bus/${pad(m)}/mix/on`, [i(muted ? 0 : 1)]);
-      this.physOf(`bus:${m}`).on = !muted;
+      this.physOf(physId('bus', m)).on = !muted;
     }
     this.queueRebuild();
   }
@@ -270,7 +202,7 @@ export class X32Driver extends Driver {
   setMixFader(mix: Strip, db: number) {
     for (const m of mix.members) {
       this.write(`/bus/${pad(m)}/mix/fader`, [f(dbToX32(db))]);
-      this.physOf(`bus:${m}`).fader = db;
+      this.physOf(physId('bus', m)).fader = db;
     }
     this.queueRebuild();
   }

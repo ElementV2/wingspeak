@@ -3,16 +3,18 @@ import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
-import { LISTEN_MUTE_DB, type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
+import { type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
-import { send, useIdentity, useSnap } from './api.ts';
-import { Avatar, PersonRow, type StripIndex } from './Person.tsx';
+import { whoHears } from '../../shared/routing.ts';
+import { movePerson, send, updatePerson, useIdentity, useSnap } from './api.ts';
+import { Avatar, PersonRow } from './Person.tsx';
+import { buildStripIndex, type StripIndex } from './strips.tsx';
 import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
 import { MeBar, SelfVolume, UserVolume } from './Me.tsx';
-import { Icon, Menu, Sheet, initials, type MenuItem } from './ui.tsx';
+import { Icon, Menu, Notices, Sheet, consoleModel, consoleStatus, useLasting, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
 
@@ -29,6 +31,11 @@ function containerOf(layout: Layout, dndId: string): string | null {
   return null;
 }
 
+/** What is dragged and what it is over, as "p:" person, "s:" strip or "c:" container ids. */
+function dragIds(e: DragOverEvent | DragEndEvent): { a: string; o: string | null } {
+  return { a: String(e.active.id), o: e.over ? String(e.over.id) : null };
+}
+
 export function App() {
   const connected = useSnap((s) => s.connected);
   const everConnected = useSnap((s) => s.everConnected);
@@ -39,18 +46,20 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
 
+  // A page load is quick: the logo alone, the words only if it takes a while.
+  const slow = useLasting(!state || !con, 800);
   if (!state || !con) {
     return (
       <div className="connecting">
         <img src="/icon.svg" width={48} height={48} alt="" />
-        <div>{everConnected ? 'Reconnexion au serveur WingSpeak…' : 'Connexion au serveur WingSpeak…'}</div>
+        <div style={{ visibility: slow ? 'visible' : 'hidden' }}>{everConnected ? 'Reconnexion au serveur WingSpeak…' : 'Connexion au serveur WingSpeak…'}</div>
       </div>
     );
   }
   const regie = role === 'regie';
   return (
     <div className="app">
-      <TitleBar info={con.info} regie={regie} onOptions={() => setSettingsOpen(true)} />
+      <TitleBar info={con.info} connected={connected} regie={regie} onOptions={() => setSettingsOpen(true)} />
       <Board state={state} sources={con.topology.sources} mixes={con.topology.mixes} info={con.info} regie={regie}
         meId={identity?.personId ?? null} connected={connected} onOptions={() => setSettingsOpen(true)} onJoin={() => setJoinOpen(true)} />
       {(!identity || joinOpen) && (
@@ -63,72 +72,58 @@ export function App() {
   );
 }
 
-/** Who each person hears: the same rule as the server (routing.ts), to show it. */
-function useHearing(state: AppState): Map<string, Person[]> {
-  return useMemo(() => {
-    const roomOf = new Map<string, string>();
-    for (const r of state.rooms) for (const id of r.members) roomOf.set(id, r.id);
-    const all = Object.values(state.persons);
-    const out = new Map<string, Person[]>();
-    for (const listener of all) {
-      if (!listener.ear) continue;
-      const room = roomOf.get(listener.id);
-      out.set(listener.id, all.filter((sp) => sp.mic && !sp.micMuted && (sp.id === listener.id
-        ? listener.hearSelf
-        : (listener.listen?.[sp.id] ?? 0) > LISTEN_MUTE_DB && (sp.broadcast || (room !== undefined && roomOf.get(sp.id) === room)))));
-    }
-    return out;
-  }, [state.rooms, state.persons]);
-}
-
 // ───────────── title bar ─────────────
 
-function statusText(info: ConsoleInfo): { dot: string; text: string } {
-  switch (info.status) {
-    case 'online':
-      return { dot: info.ready ? 'green' : 'yellow pulse', text: info.ready ? 'En ligne' : 'Lecture de la console…' };
-    case 'connecting':
-      return { dot: 'yellow pulse', text: 'Connexion…' };
-    case 'lost':
-      return { dot: 'red pulse', text: 'Console injoignable' };
-    default:
-      return { dot: 'gray', text: info.error ?? 'Non connectée' };
-  }
-}
-
-function TitleBar({ info, regie, onOptions }: { info: ConsoleInfo; regie: boolean; onOptions: () => void }) {
-  const presence = useSnap((s) => s.presence);
-  const clientId = useSnap((s) => s.clientId);
-  const st = statusText(info);
-  const model = info.model || (info.kind === 'wing' ? 'WING' : info.kind === 'x32' ? 'X32 / M32' : 'Simulateur');
+function TitleBar({ info, connected, regie, onOptions }: { info: ConsoleInfo; connected: boolean; regie: boolean; onOptions: () => void }) {
+  // Without the server, the console's last known state means nothing.
+  const st = connected ? consoleStatus(info) : { dot: 'gray', text: 'Serveur injoignable' };
+  const model = consoleModel(info);
+  // Discreet: a dot and the console's name; the details on hover.
+  const details = [model, info.kind !== 'sim' ? info.ip : '', st.text, info.status === 'online' && info.rttMs !== null ? `${info.rttMs} ms` : '']
+    .filter(Boolean).join(' · ');
   return (
     <header className="titlebar">
       <div className="brand">
         <img src="/icon.svg" alt="" />
         <span>WingSpeak</span>
       </div>
-      <div className="status" role="status" aria-live="polite">
-        <span className={`dot ${st.dot}`} />
-        <b>{model}</b>
-        <span className="hide-narrow">{info.ip && info.kind !== 'sim' ? info.ip : ''}</span>
-        <span>{st.text}</span>
-        {info.status === 'online' && info.rttMs !== null && <span className="tnum hide-narrow">{info.rttMs} ms</span>}
-      </div>
       <div className="right">
-        <div className="avatars" aria-label={`${presence.length} connecté${presence.length > 1 ? 's' : ''}`}>
-          {presence.slice(0, 6).map((c, k) => (
-            <div key={c.id} className="avatar" title={`${c.name}${c.role === 'regie' ? ' (régie)' : ''}${c.id === clientId ? ' — vous' : ''}`}
-              style={{ background: PALETTE[(k + 4) % PALETTE.length] }}>
-              {initials(c.name)}
-            </div>
-          ))}
-          {presence.length > 6 && <div className="avatar" style={{ background: 'var(--control)' }}>+{presence.length - 6}</div>}
-        </div>
+        <span className="console-state" role="status" title={details} aria-label={details}>
+          <span className={`dot ${st.dot}`} />
+          <span className="name">{model}</span>
+        </span>
         <button type="button" className="btn" onClick={onOptions}>
           {regie ? 'Options…' : <><Icon name="lock" size={13} /> Régie…</>}
         </button>
       </div>
     </header>
+  );
+}
+
+/** Connection and update notices, over the board (they never move it). */
+function BoardNotices({ info, regie, connected, onOptions }: { info: ConsoleInfo; regie: boolean; connected: boolean; onOptions: () => void }) {
+  const serverLost = useLasting(!connected);
+  const consoleDown = useLasting(info.status !== 'online');
+  return (
+    <Notices>
+      {serverLost && (
+        <div className="banner red" role="alert"><span className="dot red pulse" /><span className="text">Connexion au serveur perdue, reconnexion…</span></div>
+      )}
+      <UpdateBanner />
+      {!serverLost && consoleDown && (
+        <div className="banner" role="status">
+          <span className={`dot ${consoleStatus(info).dot}`} />
+          <span className="text">
+            {info.status === 'off'
+              ? info.error ?? 'Aucune console connectée.'
+              : info.status === 'lost'
+                ? `La console ${info.ip} ne répond plus. Les changements seront appliqués à son retour.`
+                : `Connexion à la console ${info.ip}…`}
+          </span>
+          {regie && <button type="button" className="btn small" onClick={onOptions}>Console…</button>}
+        </div>
+      )}
+    </Notices>
   );
 }
 
@@ -153,14 +148,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   const layout = useMemo(() => baseLayout(state), [state]);
   const online = info.status === 'online';
 
-  const strips: StripIndex = useMemo(() => {
-    const owner = new Map<string, Person>();
-    for (const p of Object.values(state.persons)) {
-      if (p.mic) owner.set(p.mic, p);
-      if (p.ear) owner.set(p.ear, p);
-    }
-    return { sources: new Map(sources.map((s) => [s.id, s])), mixes: new Map(mixes.map((s) => [s.id, s])), owner };
-  }, [state.persons, sources, mixes]);
+  const strips = useMemo(() => buildStripIndex(sources, mixes, state.persons), [state.persons, sources, mixes]);
 
   const draggedBy = useMemo(() => {
     const m = new Map<string, ClientPresence>();
@@ -191,8 +179,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
 
   // Only moving someone to another group: inside a group people stay in alphabetical order.
   const onDragOver = (e: DragOverEvent) => {
-    const a = String(e.active.id);
-    const o = e.over ? String(e.over.id) : null;
+    const { a, o } = dragIds(e);
     if (a.startsWith('s:')) {
       setOverPerson(o?.startsWith('p:') ? o.slice(2) : null);
       setOverRoom(o?.startsWith('c:') ? o.slice(2) : null);
@@ -209,12 +196,11 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   };
 
   const onDragEnd = (e: DragEndEvent) => {
-    const a = String(e.active.id);
-    const o = e.over ? String(e.over.id) : null;
+    const { a, o } = dragIds(e);
     if (a.startsWith('s:')) {
       const stripId = a.slice(2);
       const isMic = strips.sources.has(stripId);
-      if (o?.startsWith('p:')) send({ t: 'person.update', id: o.slice(2), patch: isMic ? { mic: stripId } : { ear: stripId } });
+      if (o?.startsWith('p:')) updatePerson(o.slice(2), isMic ? { mic: stripId } : { ear: stripId });
       else if (o?.startsWith('c:')) {
         const room = o.slice(2);
         send({ t: 'person.create', ...(isMic ? { mic: stripId } : { ear: stripId }), roomId: room === 'lobby' ? null : room });
@@ -224,7 +210,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
     send({ t: 'drag', personId: null });
     const from = containerOf(layout, a);
     const to = o ? containerOf(layout, o) : null;
-    if (to && to !== from) send({ t: 'person.move', id: a.slice(2), roomId: to === 'lobby' ? null : to, index: 1e9 });
+    if (to && to !== from) movePerson(a.slice(2), to === 'lobby' ? null : to);
     finish();
   };
 
@@ -232,7 +218,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   const activeStrip = active?.startsWith('s:') ? strips.sources.get(active.slice(2)) ?? strips.mixes.get(active.slice(2)) : undefined;
   const me = meId ? state.persons[meId] : undefined;
 
-  const hearing = useHearing(state);
+  const hearing = useMemo(() => whoHears(state.rooms, state.persons), [state.rooms, state.persons]);
   const [roomSheet, setRoomSheet] = useState<{ room: Room | null } | null>(null);
   const [userVolume, setUserVolume] = useState<{ id: string; x: number; y: number } | null>(null);
   const meIsPerson = !!meId && !!state.persons[meId];
@@ -267,26 +253,10 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   return (
     <DndContext sensors={sensors} collisionDetection={collision} accessibility={accessibility} onDragStart={onDragStart} onDragOver={onDragOver}
       onDragEnd={onDragEnd} onDragCancel={() => { send({ t: 'drag', personId: null }); finish(); }}>
+      <BoardNotices info={info} regie={regie} connected={connected} onOptions={onOptions} />
       <div className={`body${regie ? '' : ' solo'}`}>
         {regie && <Sidebar sources={sources} mixes={mixes} strips={strips} />}
         <main className="rooms-area">
-          {!connected && (
-            <div className="banner red" role="alert"><span className="dot red pulse" /><span className="text">Connexion au serveur perdue, reconnexion…</span></div>
-          )}
-          <UpdateBanner />
-          {info.status !== 'online' && (
-            <div className="banner" role="status">
-              <span className={`dot ${statusText(info).dot}`} />
-              <span className="text">
-                {info.status === 'off'
-                  ? info.error ?? 'Aucune console connectée.'
-                  : info.status === 'lost'
-                    ? `La console ${info.ip} ne répond plus. Les changements seront appliqués à son retour.`
-                    : `Connexion à la console ${info.ip}…`}
-              </span>
-              {regie && <button type="button" className="btn small" onClick={onOptions}>Console…</button>}
-            </div>
-          )}
           {!regie && <MePanel me={me} state={state} strips={strips} online={online} onJoin={onJoin} />}
           <section className="section">
             <div className="head-row section-head">
@@ -360,7 +330,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   const here = !!meId && members.includes(meId);
   const myself = meId ? state.persons[meId] : undefined;
   const canJoin = !!meId && !!state.persons[meId] && !here;
-  const join = () => canJoin && send({ t: 'person.move', id: meId!, roomId: room ? room.id : null, index: 1e9 });
+  const join = () => canJoin && movePerson(meId!, room ? room.id : null);
   const items: MenuItem[] = room ? [
     { label: 'Renommer…', onClick: () => onRename(room) },
     { swatches: { colors: PALETTE, onPick: (color) => send({ t: 'room.update', id: room.id, patch: { color } }) } },

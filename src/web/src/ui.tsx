@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { MIN_DB, type ConsoleInfo } from '../../shared/types.ts';
 
 // ───────────── icons (SF Symbols–like strokes) ─────────────
 
@@ -11,8 +12,6 @@ const paths = {
   speaker: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z',
   speakerX: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9.5l5 5 M20.5 9.5l-5 5',
   speakerWave: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9a4.2 4.2 0 0 1 0 6 M18 6.5a7.8 7.8 0 0 1 0 11',
-  broadcast: 'M3.5 10v4h3l7 4.5v-13l-7 4.5z M17 9.5a3.5 3.5 0 0 1 0 5 M19.5 7a7 7 0 0 1 0 10',
-  self: 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z M4.5 20a7.5 7.5 0 0 1 15 0',
   gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   plus: 'M12 5v14 M5 12h14',
   more: 'M6 12h.01 M12 12h.01 M18 12h.01',
@@ -24,10 +23,7 @@ const paths = {
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   person: 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z M4.5 20a7.5 7.5 0 0 1 15 0',
   lock: 'M7 11V8a5 5 0 0 1 10 0v3 M5.5 11h13v9h-13z',
-  close: 'M6 6l12 12 M18 6 6 18',
   download: 'M12 4v11 M7.5 10.5 12 15l4.5-4.5 M5 19h14',
-  power: 'M12 4v8 M7 6.5a7 7 0 1 0 10 0',
-  reset: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5',
   grip: 'M9 7h.01 M15 7h.01 M9 12h.01 M15 12h.01 M9 17h.01 M15 17h.01',
   house: 'M4 11.5 12 5l8 6.5 M6.5 10v9h11v-9 M10 19v-5h4v5',
   sliders: 'M7 4v16 M17 4v16 M12 4v16 M5 15h4 M10 8h4 M15 13h4',
@@ -56,6 +52,28 @@ export function fmtDb(db: number | null | undefined): string {
   if (db <= -90) return '−∞ dB';
   const v = nf1.format(Math.abs(db) < 0.05 ? 0 : db).replace('-', '−');
   return `${db > 0.05 ? '+' : ''}${v} dB`;
+}
+
+export const fmtDateTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+export const fmtClock = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+/** The console's model as shown everywhere, even before it answered. */
+export function consoleModel(info: ConsoleInfo): string {
+  return info.model || (info.kind === 'wing' ? 'WING' : info.kind === 'x32' ? 'X32 / M32' : 'Simulateur');
+}
+
+/** The console's state as shown everywhere: a coloured dot and a word. */
+export function consoleStatus(info: ConsoleInfo): { dot: string; text: string } {
+  switch (info.status) {
+    case 'online':
+      return info.ready ? { dot: 'green', text: 'En ligne' } : { dot: 'yellow pulse', text: 'Lecture de la console…' };
+    case 'connecting':
+      return { dot: 'yellow pulse', text: 'Connexion…' };
+    case 'lost':
+      return { dot: 'red pulse', text: 'Injoignable' };
+    default:
+      return { dot: 'gray', text: info.error ?? 'Non connectée' };
+  }
 }
 
 export function initials(name: string): string {
@@ -130,6 +148,12 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
       onChange(v, final);
     }
   };
+  /** The value under the pointer: shown at once, sent live (throttled), and for good on release. */
+  const follow = (clientX: number, final: boolean) => {
+    const v = at(clientX);
+    setLocal(v);
+    emit(v, final);
+  };
   const pos = Math.max(0, Math.min(1, toPos(shown))) * 100;
   return (
     <div
@@ -147,22 +171,13 @@ export function Slider({ value, min, max, onChange, disabled, label, curve = 'li
         e.stopPropagation();
         (e.target as Element).setPointerCapture?.(e.pointerId);
         dragging.current = true;
-        const v = at(e.clientX);
-        setLocal(v);
-        emit(v, false);
+        follow(e.clientX, false);
       }}
-      onPointerMove={(e) => {
-        if (!dragging.current) return;
-        const v = at(e.clientX);
-        setLocal(v);
-        emit(v, false);
-      }}
+      onPointerMove={(e) => dragging.current && follow(e.clientX, false)}
       onPointerUp={(e) => {
         if (!dragging.current) return;
         dragging.current = false;
-        const v = at(e.clientX);
-        setLocal(v);
-        onChange(v, true);
+        follow(e.clientX, true);
       }}
       onPointerCancel={() => {
         dragging.current = false;
@@ -231,11 +246,7 @@ export function Sheet({ title, children, footer, onClose, narrow, medium, head, 
   /** Same size whatever the content (tabbed sheets: the tabs never move). */
   fixed?: boolean;
 }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  useDismiss(onClose);
   return createPortal(
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`sheet${narrow ? ' narrow' : ''}${medium ? ' medium' : ''}${fixed ? ' fixed' : ''}`} role="dialog" aria-modal aria-label={title}>
@@ -260,31 +271,15 @@ export interface MenuItem {
   swatches?: { colors: string[]; onPick: (i: number) => void };
 }
 
-/** A small macOS-style menu anchored under an element. */
+/** A small macOS-style menu under an element (above it when there is no room below). */
 export function Menu({ anchor, items, onClose }: { anchor: DOMRect; items: MenuItem[]; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: anchor.left, top: anchor.bottom + 4 });
-  useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    let left = Math.min(anchor.right - r.width, window.innerWidth - r.width - 8);
-    left = Math.max(8, left);
-    let top = anchor.bottom + 4;
-    if (top + r.height > window.innerHeight - 8) top = Math.max(8, anchor.top - r.height - 4);
-    setPos({ left, top });
-  }, [anchor]);
-  useEffect(() => {
-    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('pointerdown', down, true);
-    window.addEventListener('keydown', key);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('keydown', key);
-    };
-  }, [onClose]);
-  return createPortal(
-    <div className="menu" ref={ref} style={pos} role="menu">
+  return (
+    <Floating className="menu" role="menu" onClose={onClose} at={anchor}
+      place={(r) => {
+        const left = Math.max(8, Math.min(anchor.right - r.width, window.innerWidth - r.width - 8));
+        const below = anchor.bottom + 4;
+        return { left, top: below + r.height > window.innerHeight - 8 ? Math.max(8, anchor.top - r.height - 4) : below };
+      }}>
       {items.map((it, k) =>
         it.separator ? <hr key={k} /> : it.swatches ? (
           <div className="swatches" key={k}>
@@ -301,9 +296,74 @@ export function Menu({ anchor, items, onClose }: { anchor: DOMRect; items: MenuI
           </button>
         ),
       )}
+    </Floating>
+  );
+}
+
+/** Escape closes; with a panel, so does a press anywhere outside it. */
+function useDismiss(onClose: () => void, panel?: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const down = (e: PointerEvent) => panel && !panel.current?.contains(e.target as Node) && onClose();
+    window.addEventListener('keydown', key);
+    window.addEventListener('pointerdown', down, true);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('pointerdown', down, true);
+    };
+  }, [onClose, panel]);
+}
+
+/**
+ * A panel over the page (menus, popovers): placed from its measured size before it is painted,
+ * so it always fits in the window; closed by Escape or a click outside.
+ */
+function Floating({ at, place, onClose, className, role, label, children }: {
+  /** What it is attached to: it is placed again when this changes. */
+  at: unknown;
+  place: (size: DOMRect) => { left: number; top: number };
+  onClose: () => void;
+  className: string;
+  role: string;
+  label?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPos(place(r));
+    // Placed again only when what it is attached to moves, not on every render.
+  }, [at]);
+  useDismiss(onClose, ref);
+  return createPortal(
+    <div className={className} ref={ref} role={role} aria-label={label} style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
+      {children}
     </div>,
     document.body,
   );
+}
+
+/**
+ * Notices (connection lost, console state, update) float at the top over the page: they never push
+ * the layout when they come and go.
+ */
+export function Notices({ children }: { children: ReactNode }) {
+  return <div className="notices">{children}</div>;
+}
+
+/** True once `flag` has stayed true for `ms`: a page load or a quick reconnection shows nothing. */
+export function useLasting(flag: boolean, ms = 1500): boolean {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!flag) {
+      setLasting(false);
+      return;
+    }
+    const t = setTimeout(() => setLasting(true), ms);
+    return () => clearTimeout(t);
+  }, [flag, ms]);
+  return flag && lasting;
 }
 
 /** Text that turns into a field on double click (room and person names). */
@@ -348,37 +408,20 @@ export function EditableText({ value, onCommit, disabled, className }: {
 
 /** A floating panel at a point (right click), kept inside the window, closed by Escape or a click outside. */
 export function Popover({ x, y, onClose, children, label }: { x: number; y: number; onClose: () => void; children: ReactNode; label: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: x, top: y });
-  useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    setPos({
-      left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
-      top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
-    });
-  }, [x, y]);
-  useEffect(() => {
-    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('pointerdown', down, true);
-    window.addEventListener('keydown', key);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('keydown', key);
-    };
-  }, [onClose]);
-  return createPortal(
-    <div className="menu popover" ref={ref} style={pos} role="dialog" aria-label={label}>
+  return (
+    <Floating className="menu popover" role="dialog" label={label} onClose={onClose} at={`${x},${y}`}
+      place={(r) => ({
+        left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+        top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
+      })}>
       {children}
-    </div>,
-    document.body,
+    </Floating>
   );
 }
 
 /**
  * Every volume in WingSpeak uses this one scale: a console fader curve from −∞ to +10 dB, so 0 dB
- * sits at the same place on every slider. All the way down is −∞ (sent as −144 dB).
+ * sits at the same place on every slider. All the way down is −∞ (sent as MIN_DB, −144 dB).
  */
 export function DbSlider({ value, onChange, disabled, label }: {
   value: number | null | undefined;
@@ -388,6 +431,6 @@ export function DbSlider({ value, onChange, disabled, label }: {
 }) {
   return (
     <Slider label={label} value={value ?? -90} min={-90} max={10} curve="fader" format={fmtDb} disabled={disabled}
-      onChange={(db, final) => onChange(db <= -89.5 ? -144 : db, final)} />
+      onChange={(db, final) => onChange(db <= -89.5 ? MIN_DB : db, final)} />
   );
 }

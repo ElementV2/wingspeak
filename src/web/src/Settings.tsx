@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ConsoleKind, Settings as S } from '../../shared/types.ts';
-import { getIdentity, send, setIdentity, subscribeLog, toast, useSnap } from './api.ts';
-import { DbSlider, Icon, Segmented, Sheet, Toggle, fmtDb } from './ui.tsx';
+import { copyAddress, getIdentity, patchIdentity, send, setIdentity, subscribeLog, toast, updateSettings, useSnap } from './api.ts';
+import { DbSlider, Icon, Segmented, Sheet, Toggle, consoleStatus, fmtClock, fmtDateTime, fmtDb } from './ui.tsx';
 import { UpdatePanel } from './Update.tsx';
 
 type Tab = 'console' | 'routing' | 'presets' | 'access' | 'updates' | 'log';
@@ -15,7 +15,6 @@ export function Settings({ onClose }: { onClose: () => void }) {
 function RegieSettings({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('console');
   const state = useSnap((s) => s.state)!;
-  const set = (patch: Partial<Omit<S, 'hasPin'>> & { pin?: string }) => send({ t: 'settings.update', patch });
   return (
     <Sheet
       title="Options"
@@ -36,35 +35,35 @@ function RegieSettings({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      {tab === 'console' && <ConsoleTab settings={state.settings} set={set} />}
-      {tab === 'routing' && <RoutingTab settings={state.settings} set={set} />}
+      {tab === 'console' && <ConsoleTab settings={state.settings} />}
+      {tab === 'routing' && <RoutingTab settings={state.settings} />}
       {tab === 'presets' && <PresetsTab />}
-      {tab === 'access' && <AccessTab hasPin={state.settings.hasPin} set={set} />}
-      {tab === 'updates' && <UpdatePanel settings={state.settings} set={set} />}
+      {tab === 'access' && <AccessTab hasPin={state.settings.hasPin} />}
+      {tab === 'updates' && <UpdatePanel settings={state.settings} />}
       {tab === 'log' && <LogTab />}
     </Sheet>
   );
 }
 
-export function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>) => void }) {
+export function ConsoleTab({ settings }: { settings: S }) {
   const con = useSnap((s) => s.console);
   const scan = useSnap((s) => s.scan);
   const [ip, setIp] = useState(settings.ip);
   useEffect(() => setIp(settings.ip), [settings.ip]);
   const info = con?.info;
-  const commitIp = (v: string) => v.trim() !== settings.ip && set({ ip: v.trim() });
+  const commitIp = (v: string) => v.trim() !== settings.ip && updateSettings({ ip: v.trim() });
   return (
     <>
       <div className="group">
         <div className="row">
           <span className="grow">Console</span>
-          <Segmented<ConsoleKind> label="Type de console" value={settings.consoleKind} onChange={(consoleKind) => set({ consoleKind })}
+          <Segmented<ConsoleKind> label="Type de console" value={settings.consoleKind} onChange={(consoleKind) => updateSettings({ consoleKind })}
             options={[['wing', 'WING'], ['x32', 'X32 / M32'], ['sim', 'Simulateur']]} />
         </div>
         {settings.consoleKind === 'sim' ? (
           <div className="row">
             <span className="grow">Simuler</span>
-            <Segmented label="Modèle simulé" value={settings.simModel} onChange={(simModel) => set({ simModel })}
+            <Segmented label="Modèle simulé" value={settings.simModel} onChange={(simModel) => updateSettings({ simModel })}
               options={[['wing', 'WING'], ['x32', 'X32']]} />
           </div>
         ) : (
@@ -85,7 +84,7 @@ export function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>
               <span>{r.model}{r.name ? ` · ${r.name}` : ''}</span>
               <span className="hint tnum">{r.ip}{r.firmware ? ` · ${r.firmware}` : ''}</span>
             </div>
-            <button type="button" className="btn small" onClick={() => set({ consoleKind: r.kind, ip: r.ip })}>Utiliser</button>
+            <button type="button" className="btn small" onClick={() => updateSettings({ consoleKind: r.kind, ip: r.ip })}>Utiliser</button>
           </div>
         ))}
       </div>
@@ -94,7 +93,7 @@ export function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>
           <div className="row">
             <span className="grow">État</span>
             <span className="secondary">
-              {info.status === 'online' ? (info.ready ? 'En ligne' : 'Lecture…') : info.status === 'connecting' ? 'Connexion…' : info.status === 'lost' ? 'Injoignable' : 'Arrêtée'}
+              {consoleStatus(info).text}
               {info.rttMs !== null && info.status === 'online' ? ` · ${info.rttMs} ms` : ''}
             </span>
           </div>
@@ -119,7 +118,7 @@ export function ConsoleTab({ settings, set }: { settings: S; set: (p: Partial<S>
   );
 }
 
-export function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>) => void }) {
+export function RoutingTab({ settings }: { settings: S }) {
   return (
     <>
       <div className="group">
@@ -128,12 +127,12 @@ export function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>
             <span>Chacun s’entend par défaut</span>
             <span className="hint">Pour les nouvelles personnes. Réglable ensuite pour chacune.</span>
           </div>
-          <Toggle label="Chacun s’entend par défaut" on={settings.hearSelfDefault} onChange={(hearSelfDefault) => set({ hearSelfDefault })} />
+          <Toggle label="Chacun s’entend par défaut" on={settings.hearSelfDefault} onChange={(hearSelfDefault) => updateSettings({ hearSelfDefault })} />
         </div>
         <div className="row">
           <span className="label-col">Niveau par défaut</span>
           <DbSlider label="Niveau d’envoi par défaut" value={settings.defaultMicDb}
-            onChange={(defaultMicDb, final) => final && set({ defaultMicDb })} />
+            onChange={(defaultMicDb, final) => final && updateSettings({ defaultMicDb })} />
           <span className="value">{fmtDb(settings.defaultMicDb)}</span>
         </div>
         <div className="row tall">
@@ -141,7 +140,7 @@ export function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>
             <span>Garder la console alignée</span>
             <span className="hint">Si un envoi géré par WingSpeak est modifié sur la table ou par une scène, il est remis aussitôt.</span>
           </div>
-          <Toggle label="Garder la console alignée" on={settings.enforce} onChange={(enforce) => set({ enforce })} />
+          <Toggle label="Garder la console alignée" on={settings.enforce} onChange={(enforce) => updateSettings({ enforce })} />
         </div>
         {settings.consoleKind === 'wing' && (
           <div className="row tall">
@@ -152,7 +151,7 @@ export function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>
                 laissez désactivé si Companion ou une autre application OSC tourne en même temps.
               </span>
             </div>
-            <Toggle label="Retour instantané" on={settings.wingSubscribe} onChange={(wingSubscribe) => set({ wingSubscribe })} />
+            <Toggle label="Retour instantané" on={settings.wingSubscribe} onChange={(wingSubscribe) => updateSettings({ wingSubscribe })} />
           </div>
         )}
       </div>
@@ -176,7 +175,6 @@ export function RoutingTab({ settings, set }: { settings: S; set: (p: Partial<S>
 export function PresetsTab() {
   const presets = useSnap((s) => s.state?.presets ?? []);
   const [name, setName] = useState('');
-  const date = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
   return (
     <>
       <form className="group" onSubmit={(e) => { e.preventDefault(); send({ t: 'preset.save', name }); setName(''); }}>
@@ -191,7 +189,7 @@ export function PresetsTab() {
             <div className="row" key={p.id}>
               <div className="stack grow">
                 <span>{p.name}</span>
-                <span className="hint">{date.format(p.savedAt)}</span>
+                <span className="hint">{fmtDateTime.format(p.savedAt)}</span>
               </div>
               <button type="button" className="btn small" onClick={() => send({ t: 'preset.load', id: p.id })}>Charger</button>
               <button type="button" className="iconbtn" aria-label={`Supprimer ${p.name}`} onClick={() => send({ t: 'preset.delete', id: p.id })}>
@@ -206,12 +204,9 @@ export function PresetsTab() {
   );
 }
 
-export function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: string }) => void }) {
+export function AccessTab({ hasPin }: { hasPin: boolean }) {
   const urls = useSnap((s) => s.urls);
   const [pin, setPin] = useState('');
-  const copy = (u: string) => {
-    navigator.clipboard?.writeText(u).then(() => toast('info', 'Adresse copiée'), () => toast('error', 'Copie impossible'));
-  };
   return (
     <>
       <div className="group">
@@ -219,7 +214,7 @@ export function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: s
           <div className="row" key={u}>
             <span className="ico"><Icon name="link" size={14} /></span>
             <span className="grow tnum selectable">{u}</span>
-            <button type="button" className="btn small" onClick={() => copy(u)}><Icon name="copy" size={12} /> Copier</button>
+            <button type="button" className="btn small" onClick={() => copyAddress(u)}><Icon name="copy" size={12} /> Copier</button>
           </div>
         ))}
         {!urls.length && <div className="row secondary">Aucune carte réseau détectée.</div>}
@@ -227,9 +222,8 @@ export function AccessTab({ hasPin, set }: { hasPin: boolean; set: (p: { pin?: s
       <p className="note">Ouvrez une de ces adresses sur un téléphone ou un ordinateur du même réseau.</p>
       <form className="group" onSubmit={(e) => {
         e.preventDefault();
-        set({ pin });
-        const id = getIdentity();
-        if (id) setIdentity({ ...id, pin }); // keep this browser in régie with the new code
+        updateSettings({ pin });
+        patchIdentity({ pin }); // keep this browser in régie with the new code
         setPin('');
         toast('info', pin ? 'Code régie enregistré' : 'Code régie retiré');
       }}>
@@ -267,13 +261,12 @@ export function LogTab() {
     else el.scrollTop = 0;
     lastHeight.current = el.scrollHeight;
   }, [log]);
-  const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const lines = [];
   for (let k = log.length - 1; k >= 0; k--) {
     const l = log[k]!;
     lines.push(
       <div key={`${l.t}-${k}`} className={`l ${l.dir}`}>
-        <span className="t tnum">{time.format(l.t)}</span>
+        <span className="t tnum">{fmtClock.format(l.t)}</span>
         <span className="tag">{LOG_TAGS[l.dir] ?? l.dir}</span>
         <span className="msg">{l.text}</span>
       </div>,

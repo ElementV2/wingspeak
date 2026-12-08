@@ -7,6 +7,7 @@ import { Store, dataDir } from './store.ts';
 import { Updater } from './updater.ts';
 import { autostartEnabled, setAutostart } from './autostart.ts';
 import { listInterfaces, resolveNic } from './network.ts';
+import { openBrowser } from './desktop.ts';
 import pkg from '../../package.json';
 
 const VERSION: string = pkg.version;
@@ -247,11 +248,6 @@ function openWindow(hidden = false) {
 
 function isLoopback(ip: string | undefined) {
   return !!ip && (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1');
-}
-
-function openBrowser(url: string) {
-  if (process.platform === 'win32') Bun.spawn(['cmd', '/c', 'start', '', url], { stdout: 'ignore', stderr: 'ignore' });
-  else Bun.spawn([process.platform === 'darwin' ? 'open' : 'xdg-open', url], { stdout: 'ignore', stderr: 'ignore' });
 }
 
 let server: ReturnType<typeof Bun.serve<WsData>>;

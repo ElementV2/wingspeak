@@ -1,4 +1,4 @@
-import type { SimModel, Strip, StripKind } from '../../shared/types.ts';
+import { MIN_DB, type SimModel, type Strip, type StripKind } from '../../shared/types.ts';
 import { WING_COLORS, x32Color } from '../../shared/colors.ts';
 import { Driver, sendKey, type DriverHost, type SendState } from './driver.ts';
 
@@ -71,7 +71,7 @@ export class SimDriver extends Driver {
   }
 
   getSend(src: Strip, mix: Strip): SendState {
-    return this.sends.get(sendKey(src.id, mix.id)) ?? { on: false, db: -144 };
+    return this.sends.get(sendKey(src.id, mix.id)) ?? { on: false, db: MIN_DB };
   }
 
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {

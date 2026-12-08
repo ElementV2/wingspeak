@@ -1,3 +1,5 @@
+import { MIN_DB } from '../../shared/types.ts';
+
 // WING node strings, as returned by "<node> ,s *":
 //   1.on=0,lvl=-oo,mode=PRE,.2.on=1,lvl=0.0,..flt.lc=0,name='a,b'
 // Each leading '.' climbs one level from the current node, a path "a.b.c=v" enters a.b and sets c.
@@ -55,10 +57,15 @@ export function parseNodeDump(text: string): [string[], string][] {
   return out;
 }
 
-/** WING level text: "-oo", "-3.0", "0.0", "10". */
-export function parseDb(v: string): number {
+/** A number in WING text ("-oo" is −∞, sent as −144 dB); undefined when it is not one. */
+export function parseNumber(v: string): number | undefined {
   const t = v.trim().toLowerCase();
-  if (t === '-oo' || t === '-inf' || t === '') return -144;
+  if (t === '-oo' || t === 'oo' || t === '-inf') return MIN_DB;
   const n = parseFloat(t);
-  return Number.isFinite(n) ? n : -144;
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** WING level text: "-oo", "-3.0", "0.0", "10"; anything else is −∞. */
+export function parseDb(v: string): number {
+  return parseNumber(v) ?? MIN_DB;
 }

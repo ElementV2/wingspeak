@@ -130,3 +130,85 @@ test('version comparison and release notes', () => {
   expect(compareVersions('0.1.0', '0.1.1')).toBeLessThan(0);
   expect(plainNotes('## Nouveau\n- **Gras** et [lien](http://x)\n\n\n* `code`')).toBe('Nouveau\n• Gras et lien\n\n• code');
 });
+
+test('deafen rules (Discord): one set of rules for the person, the régie and any device', async () => {
+  const { engine, store, sim } = await setup();
+  engine.handle({ t: 'room.create', name: 'Plateau' }, regie);
+  const room = store.data.rooms[0]!;
+  engine.handle({ t: 'person.create', name: 'A', mic: 'ch:1', ear: 'bus:1', roomId: room.id }, regie);
+  engine.handle({ t: 'person.create', name: 'B', mic: 'ch:2', ear: 'bus:2', roomId: room.id }, regie);
+  engine.handle({ t: 'person.create', name: 'Sans micro', ear: 'bus:5', roomId: room.id }, regie);
+  const [a, b, nomic] = Object.values(store.data.persons);
+  const asA = { role: 'participant' as const, personId: a!.id };
+  const asB = { role: 'participant' as const, personId: b!.id };
+  const mic = () => store.data.persons[a!.id]!.micMuted;
+  const ear = () => sim.mix('bus:1')!.muted;
+  const state = () => `${mic() ? 'micro coupé' : 'micro ouvert'}, ${ear() ? 'écoute coupée' : 'écoute ouverte'}`;
+  const deafen = (muted: boolean, who = asA as typeof asA | typeof regie) => engine.handle({ t: 'mix.mute', id: 'bus:1', muted }, who);
+  const setMic = (muted: boolean, who = asA as typeof asA | typeof regie) => engine.handle({ t: 'person.update', id: a!.id, patch: { micMuted: muted } }, who);
+  const send = (src: string, mix: string) => sim.getSend(sim.source(src)!, sim.mix(mix)!).on;
+
+  // 1. cutting the ear cuts the mic; giving it back gives both back
+  deafen(true);
+  expect(state()).toBe('micro coupé, écoute coupée');
+  await wait(20);
+  expect(send('ch:1', 'bus:2')).toBe(false); // nobody hears A any more
+  deafen(false);
+  expect(state()).toBe('micro ouvert, écoute ouverte');
+  await wait(20);
+  expect(send('ch:1', 'bus:2')).toBe(true);
+
+  // 2. a mic muted before stays muted after
+  setMic(true);
+  deafen(true);
+  deafen(false);
+  expect(state()).toBe('micro coupé, écoute ouverte');
+  setMic(false);
+
+  // 3. opening the mic while deafened gives the ear back (the bug: from the régie menu)
+  deafen(true);
+  setMic(false, regie);
+  expect(state()).toBe('micro ouvert, écoute ouverte');
+
+  // 4. same from the person themself
+  deafen(true);
+  setMic(false);
+  expect(state()).toBe('micro ouvert, écoute ouverte');
+
+  // 5. cut by the régie, given back by the person (and the other way round): same rules
+  deafen(true, regie);
+  deafen(false);
+  expect(state()).toBe('micro ouvert, écoute ouverte');
+  deafen(true);
+  deafen(false, regie);
+  expect(state()).toBe('micro ouvert, écoute ouverte');
+
+  // 6. cutting twice does not forget how the mic was
+  deafen(true);
+  deafen(true);
+  deafen(false);
+  expect(state()).toBe('micro ouvert, écoute ouverte');
+
+  // 7. muting the mic again while deafened changes nothing; giving the ear back restores it
+  deafen(true);
+  setMic(true);
+  deafen(false);
+  expect(state()).toBe('micro ouvert, écoute ouverte');
+
+  // 8. someone without a mic: only the ear
+  engine.handle({ t: 'mix.mute', id: 'bus:5', muted: true }, regie);
+  expect(sim.mix('bus:5')!.muted).toBe(true);
+  expect(store.data.persons[nomic!.id]!.micMuted).toBe(false);
+  engine.handle({ t: 'mix.mute', id: 'bus:5', muted: false }, regie);
+  expect(sim.mix('bus:5')!.muted).toBe(false);
+
+  // 9. a participant cannot cut someone else, nor unmute them
+  expect(() => engine.handle({ t: 'mix.mute', id: 'bus:1', muted: true }, asB)).toThrow(PermissionError);
+  expect(() => engine.handle({ t: 'person.update', id: a!.id, patch: { micMuted: true } }, asB)).toThrow(PermissionError);
+
+  // 10. a mix nobody owns is a plain mute
+  engine.handle({ t: 'mix.mute', id: 'bus:9', muted: true }, regie);
+  expect(sim.mix('bus:9')!.muted).toBe(true);
+  expect(Object.values(store.data.persons).every((p) => p.micBeforeDeaf === undefined)).toBe(true);
+  engine.shutdown();
+});

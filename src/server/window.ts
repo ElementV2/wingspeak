@@ -11,6 +11,7 @@ import type { Pointer } from 'bun:ffi';
 import { SizeHint, Webview } from './webview/index.ts';
 import { lib } from './webview/ffi.ts';
 import iconFile from '../../assets/app.ico' with { type: 'file' };
+import { localDir, openBrowser } from './desktop.ts';
 import {
   SC_MAXIMIZE, SC_MINIMIZE, TrayIcon, WM_CLOSE, WM_SYSCOMMAND, WM_TRAY,
   centerWindow, lockWindowSize, popupMenu, registerMessage, setIcon, showWindow, styleWindow, subclassWindow, systemIsDark,
@@ -23,8 +24,7 @@ export interface WindowOptions {
   trayMinimize: boolean; // minimising hides the window in the notification area
 }
 
-const appDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'WingSpeak');
-const prefsFile = path.join(appDir, 'window.json');
+const prefsFile = path.join(localDir, 'window.json');
 
 function readPrefs(): { trayHintShown?: boolean } {
   try {
@@ -36,22 +36,18 @@ function readPrefs(): { trayHintShown?: boolean } {
 
 function writePrefs(p: { trayHintShown?: boolean }) {
   try {
-    fs.mkdirSync(appDir, { recursive: true });
+    fs.mkdirSync(localDir, { recursive: true });
     fs.writeFileSync(prefsFile, JSON.stringify(p));
   } catch {
     /* not important */
   }
 }
 
-function openBrowser(url: string) {
-  Bun.spawn(['cmd', '/c', 'start', '', url], { stdout: 'ignore', stderr: 'ignore' });
-}
-
 export async function runWindow(url: string, opts: WindowOptions): Promise<never> {
   const dark = systemIsDark();
   // No white flash while the page loads, and WebView2's profile out of the install folder.
   process.env.WEBVIEW2_DEFAULT_BACKGROUND_COLOR = dark ? 'FF1E1E1E' : 'FFECECEC';
-  process.env.WEBVIEW2_USER_DATA_FOLDER = path.join(appDir, 'WebView2');
+  process.env.WEBVIEW2_USER_DATA_FOLDER = path.join(localDir, 'WebView2');
 
   const icon = path.join(os.tmpdir(), 'wingspeak-app.ico');
   try {

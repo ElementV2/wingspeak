@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type {
-  AppState, ClientMsg, ClientPresence, ConsoleInfo, LogLine, NetInterface, Role, ScanResult, ServerMsg, Topology, UpdateInfo,
+  AppState, ClientMsg, ClientPresence, ConsoleInfo, LogLine, NetInterface, Person, Role, ScanResult, ServerMsg, Topology, UpdateInfo,
 } from '../../shared/types.ts';
 
 export const APP_VERSION = __APP_VERSION__;
@@ -77,14 +77,13 @@ function set(patch: Partial<Snap>) {
   for (const l of listeners) l();
 }
 
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
 export function useSnap<T>(sel: (s: Snap) => T): T {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => sel(snap),
-  );
+  return useSyncExternalStore(subscribe, () => sel(snap));
 }
 
 export const getSnap = () => snap;
@@ -134,6 +133,11 @@ export function toast(kind: Toast['kind'], text: string) {
   setTimeout(() => set({ toasts: snap.toasts.filter((x) => x.id !== t.id) }), kind === 'error' ? 5000 : 3000);
 }
 
+/** Copies an address for the user to paste elsewhere, and says whether it worked. */
+export function copyAddress(text: string) {
+  navigator.clipboard?.writeText(text).then(() => toast('info', 'Adresse copiée'), () => toast('error', 'Copie impossible'));
+}
+
 function onMessage(m: ServerMsg) {
   switch (m.t) {
     case 'welcome':
@@ -147,7 +151,7 @@ function onMessage(m: ServerMsg) {
       return;
     case 'state': {
       // The person this browser claimed may have been deleted.
-      if (identity?.personId && !m.state.persons[identity.personId]) setIdentity({ ...identity, personId: null });
+      if (identity?.personId && !m.state.persons[identity.personId]) patchIdentity({ personId: null });
       set({ state: m.state });
       return;
     }
@@ -173,7 +177,7 @@ function onMessage(m: ServerMsg) {
       set({ interfaces: m.interfaces, urls: m.urls });
       return;
     case 'created':
-      if (identity) setIdentity({ ...identity, personId: m.personId });
+      patchIdentity({ personId: m.personId });
       return;
   }
 }
@@ -184,6 +188,28 @@ export function start() {
 
 export function send(m: ClientMsg) {
   rawSend(m);
+}
+
+// ───────────── actions used from several places ─────────────
+
+export type SettingsPatch = Extract<ClientMsg, { t: 'settings.update' }>['patch'];
+
+export function updateSettings(patch: SettingsPatch) {
+  send({ t: 'settings.update', patch });
+}
+
+export function updatePerson(id: string, patch: Partial<Person>) {
+  send({ t: 'person.update', id, patch });
+}
+
+/** Into a group (at the end), or out of every group with null. */
+export function movePerson(id: string, roomId: string | null) {
+  send({ t: 'person.move', id, roomId, index: 1e9 });
+}
+
+/** Changes this browser's identity, if it has one. */
+export function patchIdentity(patch: Partial<Identity>) {
+  if (identity) setIdentity({ ...identity, ...patch });
 }
 
 export function setIdentity(id: Identity) {
@@ -201,13 +227,7 @@ export function getIdentity() {
 }
 
 export function useIdentity() {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => identity,
-  );
+  return useSyncExternalStore(subscribe, () => identity);
 }
 
 export function subscribeLog(on: boolean) {
