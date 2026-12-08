@@ -99,6 +99,12 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
           </div>
         </div>
         <div className="tools" onPointerDown={(e) => e.stopPropagation()}>
+          {ear?.muted && (
+            // Headphones cut (deafened): shown next to the mic, as on Discord.
+            <span className="mic-state off" role="img" aria-label="Écoute coupée" title="Écoute coupée">
+              <Icon name="earOff" size={15} stroke={2} />
+            </span>
+          )}
           {person.mic && (editable ? (
             <Mute icon="mic" on={person.micMuted} label={person.micMuted ? 'Rétablir le micro' : 'Couper le micro'}
               onClick={() => update({ micMuted: !person.micMuted })} />

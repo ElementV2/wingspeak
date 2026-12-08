@@ -67,4 +67,6 @@ Les données (personnes, groupes, configurations, options) sont dans `%APPDATA%\
 
 Fenêtre native : [webview](https://github.com/webview/webview) par [webview-bun](https://github.com/tr1ckydev/webview-bun) (MIT, intégré dans `src/server/webview`), sur WebView2 déjà présent dans Windows 10 et 11.
 
+Icônes micro, casque et réglages : [Lucide](https://lucide.dev) (ISC).
+
 Polices : [Inter](https://rsms.me/inter/) (SIL Open Font License), utilisée quand SF Pro n'est pas installée.

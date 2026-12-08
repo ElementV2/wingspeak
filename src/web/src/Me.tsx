@@ -57,8 +57,8 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
           title={deaf ? 'Rétablir mon écoute et mon micro' : 'Couper mon écoute et mon micro'} onClick={() => (deaf ? undeafen() : deafen())}>
           <Icon name={deaf ? 'earOff' : 'ear'} size={20} stroke={2} />
         </button>
-        <button type="button" className="big-toggle plain" aria-label="Réglages" title="Réglages" onClick={() => setSettings(true)}>
-          <Icon name="gear" size={20} stroke={1.8} />
+        <button type="button" className="big-toggle" aria-label="Réglages" title="Réglages" onClick={() => setSettings(true)}>
+          <Icon name="gear" size={20} stroke={2} />
         </button>
       </div>
       {settings && <MySettings me={me} state={state} strips={strips} online={online} onClose={() => setSettings(false)} />}

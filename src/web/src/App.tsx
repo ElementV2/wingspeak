@@ -319,7 +319,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
           {!regie && <MePanel me={me} state={state} strips={strips} online={online} onJoin={onJoin} />}
           <section className="section">
             <div className="head-row section-head">
-              <div className="section-title">Groupes <span className="count tnum">{state.rooms.length}</span></div>
+              <div className="section-title">Groupes</div>
               <button type="button" className="btn small" onClick={() => setRoomSheet({ room: null })}>
                 <Icon name="plus" size={13} /> Nouveau groupe
               </button>
@@ -391,7 +391,6 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
       { label: 'Supprimer le groupe', icon: 'trash' as const, danger: true, onClick: () => send({ t: 'room.delete', id: room.id }) },
     ] : []),
   ] : [];
-  const muted = members.filter((id) => state.persons[id]?.micMuted).length;
   // Like Discord: a double click on a group takes you into it (not on its buttons or settings).
   const onDoubleClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('button, input, select, .details, .menu')) return;
@@ -404,7 +403,6 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
       <div className="section-title room-head">
         {room ? <span className="swatch" style={{ background: PALETTE[room.color % PALETTE.length] }} /> : <Icon name="person" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />}
         <span className="room-name">{room ? room.name : 'Hors groupe'}</span>
-        <span className="count tnum">{members.length}{muted ? ` · ${muted} coupé${muted > 1 ? 's' : ''}` : ''}</span>
         <span className="grow" />
         {room && here && <span className="here-tag"><Icon name="ear" size={12} /> Vous êtes ici</span>}
         {canJoin && (
