@@ -218,13 +218,15 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   );
 }
 
-export function Sheet({ title, children, footer, onClose, narrow, head }: {
+export function Sheet({ title, children, footer, onClose, narrow, head, fixed }: {
   title: string;
   children: ReactNode;
   footer?: ReactNode;
   onClose: () => void;
   narrow?: boolean;
   head?: ReactNode;
+  /** Same size whatever the content (tabbed sheets: the tabs never move). */
+  fixed?: boolean;
 }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -233,7 +235,7 @@ export function Sheet({ title, children, footer, onClose, narrow, head }: {
   }, [onClose]);
   return createPortal(
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet${narrow ? ' narrow' : ''}`} role="dialog" aria-modal aria-label={title}>
+      <div className={`sheet${narrow ? ' narrow' : ''}${fixed ? ' fixed' : ''}`} role="dialog" aria-modal aria-label={title}>
         <div className="sheet-head">
           <div>{title}</div>
           {head}

@@ -131,7 +131,7 @@ export interface LogLine {
 
 /** Messages from a browser to the server. */
 export type ClientMsg =
-  | { t: 'hello'; name: string; pin?: string; personId?: string | null; launcher?: string }
+  | { t: 'hello'; name: string; pin?: string; personId?: string | null; launcher?: string; participant?: boolean }
   | { t: 'claim'; personId: string | null }
   | { t: 'drag'; personId: string | null }
   | { t: 'person.create'; name?: string; mic?: string | null; ear?: string | null; roomId?: string | null; index?: number; self?: boolean }

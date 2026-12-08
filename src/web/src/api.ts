@@ -42,6 +42,8 @@ export interface Identity {
   name: string;
   pin: string;
   personId: string | null;
+  /** Chose the participant view, even where the régie needs no code. */
+  participant?: boolean;
 }
 
 const ID_KEY = 'wingspeak.identity';
@@ -49,7 +51,7 @@ const ID_KEY = 'wingspeak.identity';
 export function loadIdentity(): Identity | null {
   try {
     const v = JSON.parse(localStorage.getItem(ID_KEY) || 'null');
-    return v && typeof v.name === 'string' ? { name: v.name, pin: v.pin ?? '', personId: v.personId ?? null } : null;
+    return v && typeof v.name === 'string' ? { name: v.name, pin: v.pin ?? '', personId: v.personId ?? null, participant: !!v.participant } : null;
   } catch {
     return null;
   }
@@ -122,7 +124,7 @@ function hello() {
     rawSend({ t: 'hello', name: 'Lanceur', launcher: LAUNCHER_TOKEN });
   } else {
     const id = identity ?? { name: 'Invité', pin: '', personId: null };
-    rawSend({ t: 'hello', name: id.name, pin: id.pin || undefined, personId: id.personId });
+    rawSend({ t: 'hello', name: id.name, pin: id.pin || undefined, personId: id.personId, participant: !!id.participant || undefined });
   }
   if (wantsLog) rawSend({ t: 'log.subscribe', on: true });
 }
@@ -188,7 +190,7 @@ export function send(m: ClientMsg) {
 }
 
 export function setIdentity(id: Identity) {
-  const changedAuth = !identity || identity.pin !== id.pin || identity.name !== id.name;
+  const changedAuth = !identity || identity.pin !== id.pin || identity.name !== id.name || !!identity.participant !== !!id.participant;
   const changedPerson = identity?.personId !== id.personId;
   identity = id;
   localStorage.setItem(ID_KEY, JSON.stringify(id));

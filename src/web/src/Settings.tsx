@@ -19,6 +19,7 @@ function RegieSettings({ onClose }: { onClose: () => void }) {
   return (
     <Sheet
       title="Options"
+      fixed
       onClose={onClose}
       head={
         <Segmented label="Rubrique" value={tab} onChange={setTab} options={[
@@ -27,6 +28,9 @@ function RegieSettings({ onClose }: { onClose: () => void }) {
       }
       footer={
         <>
+          <button type="button" className="btn ghost" onClick={() => { becomeParticipant(); onClose(); }}>
+            <Icon name="person" size={14} /> Passer en mode participant
+          </button>
           <span className="spacer" />
           <button type="button" className="btn primary" onClick={onClose}>OK</button>
         </>
@@ -272,27 +276,39 @@ export function LogTab() {
   );
 }
 
+/** Back to the participant view on this browser (the régie code is forgotten here). */
+function becomeParticipant() {
+  const id = getIdentity();
+  setIdentity({ name: id?.name ?? 'Invité', personId: id?.personId ?? null, pin: '', participant: true });
+}
+
 function Unlock({ onClose }: { onClose: () => void }) {
+  const hasPin = useSnap((s) => s.state?.settings.hasPin ?? false);
   const [pin, setPin] = useState('');
   const submit = () => {
     const id = getIdentity();
-    setIdentity({ name: id?.name ?? 'Régie', personId: id?.personId ?? null, pin: pin.trim() });
+    setIdentity({ name: id?.name ?? 'Régie', personId: id?.personId ?? null, pin: pin.trim(), participant: false });
     onClose();
   };
   return (
-    <Sheet title="Accès régie" narrow onClose={onClose} footer={
+    <Sheet title="Passer en régie" narrow onClose={onClose} footer={
       <>
         <button type="button" className="btn" onClick={onClose}>Annuler</button>
-        <button type="button" className="btn primary" onClick={submit}>Déverrouiller</button>
+        <button type="button" className="btn primary" onClick={submit}>{hasPin ? 'Déverrouiller' : 'Passer en régie'}</button>
       </>
     }>
-      <form className="group" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <div className="row">
-          <span className="grow">Code régie</span>
-          <input className="field narrow" type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} aria-label="Code régie" />
-        </div>
-      </form>
-      <p className="note">La régie peut créer les groupes, attribuer micros et écoutes, et déplacer tout le monde.</p>
+      {hasPin && (
+        <form className="group" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <div className="row">
+            <span className="grow">Code régie</span>
+            <input className="field narrow" type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} aria-label="Code régie" />
+          </div>
+        </form>
+      )}
+      <p className="message">
+        La régie crée les groupes, attribue les micros et les écoutes, et déplace tout le monde.
+        {!hasPin && ' Aucun code n’est demandé : la régie n’est pas protégée.'}
+      </p>
     </Sheet>
   );
 }

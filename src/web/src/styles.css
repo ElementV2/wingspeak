@@ -619,6 +619,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   overflow: hidden;
 }
 .sheet.narrow { width: min(420px, 100%); }
+/* Tabbed sheets keep their size: switching tabs never moves the tabs. */
+.sheet.fixed { width: min(640px, 100%); height: min(640px, 100%); }
+.sheet.fixed .sheet-body { flex: 1; }
 @keyframes pop { from { transform: scale(0.96) translateY(6px); opacity: 0; } }
 .sheet-head { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: var(--gap) var(--gap) 4px; font-weight: 600; }
 .sheet-body { overflow: auto; padding: 12px var(--pad) var(--pad); display: flex; flex-direction: column; gap: var(--gap); }

@@ -126,7 +126,7 @@ function onMessage(c: Client, msg: ClientMsg) {
     c.hello = true;
     c.launcher = !!msg.launcher && msg.launcher === launcherToken;
     c.name = c.launcher ? 'Lanceur' : String(msg.name || 'Invité').slice(0, 30);
-    c.role = c.launcher ? 'regie' : engine.roleFor(msg.pin);
+    c.role = c.launcher ? 'regie' : msg.participant ? 'participant' : engine.roleFor(msg.pin);
     c.personId = !c.launcher && msg.personId && engine.data.persons[msg.personId] ? msg.personId : null;
     send(c, { t: 'welcome', clientId: c.id, role: c.role, urls: lanUrls(), version: VERSION, launcher: c.launcher, port });
     send(c, { t: 'state', state: engine.appState() });
