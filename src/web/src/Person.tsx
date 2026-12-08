@@ -11,12 +11,10 @@ export interface StripIndex {
   owner: Map<string, Person>; // strip id → person using it
 }
 
-export function stripText(st: Strip | undefined, fallbackId: string | null, personName = ''): string {
-  if (!st) return fallbackId ? `${fallbackId} (introuvable)` : '';
-  // "Ch 3", or "Ch 3 · Talkback" when the strip name says something the person's name does not.
-  const n = st.name.trim();
-  const redundant = !n || (!!personName && n.toLowerCase().includes(personName.trim().toLowerCase()));
-  return redundant ? st.label : `${st.label} · ${n}`;
+/** A strip in a list of choices: "Bus 1 — Réal" when someone has it, "Bus 16 — Ear invité" otherwise. */
+export function stripChoice(st: Strip, owner?: string): string {
+  const extra = owner ?? st.name.trim();
+  return extra ? `${st.label} — ${extra}` : st.label;
 }
 
 export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'color'>; size?: number }) {
@@ -104,13 +102,13 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
             )}
           </div>
           <div className="meta">
-            <span title={mic ? `Micro : ${mic.label}${mic.name ? ' · ' + mic.name : ''}` : 'Micro'} style={person.micMuted ? { color: 'var(--red)' } : undefined}>
+            <span title={mic ? `Micro : ${mic.label}` : 'Micro'} style={person.micMuted ? { color: 'var(--red)' } : undefined}>
               <Icon name="mic" size={12} />
-              {person.mic ? stripText(mic, person.mic, person.name) : 'Aucun micro'}
+              {person.mic ? (mic ? mic.label : `${person.mic} introuvable`) : 'Aucun micro'}
             </span>
-            <span title={ear ? `Écoute : ${ear.label}${ear.name ? ' · ' + ear.name : ''}` : 'Écoute'} style={ear?.muted ? { color: 'var(--red)' } : undefined}>
+            <span title={ear ? `Écoute : ${ear.label}` : 'Écoute'} style={ear?.muted ? { color: 'var(--red)' } : undefined}>
               <Icon name="ear" size={12} />
-              {person.ear ? `${stripText(ear, person.ear, person.name)}${ear ? (ear.stereo ? ' · stéréo' : ' · mono') : ''}` : 'Aucune écoute'}
+              {person.ear ? (ear ? ear.label : `${person.ear} introuvable`) : 'Aucune écoute'}
             </span>
           </div>
         </div>
@@ -229,9 +227,8 @@ function StripSelect({ kind, value, strips, owner, onChange, regie }: {
         {list.map((st) => {
           const who = strips.owner.get(st.id);
           const taken = who && who.id !== owner ? ` — ${who.name}` : '';
-          const stereo = kind === 'ear' ? (st.stereo ? ' (stéréo)' : ' (mono)') : st.stereo ? ' (stéréo)' : '';
           // Only the régie may take a strip from someone else.
-          return <option key={st.id} value={st.id} disabled={!!taken && !regie}>{`${st.label}${st.name ? ' · ' + st.name : ''}${stereo}${taken}`}</option>;
+          return <option key={st.id} value={st.id} disabled={!!taken && !regie}>{stripChoice(st, taken ? who!.name : undefined)}</option>;
         })}
       </select>
     </label>

@@ -54,7 +54,6 @@ export function Sidebar({ sources, mixes, strips }: { sources: Strip[]; mixes: S
 
 function StripItem({ strip, owner }: { strip: Strip; owner?: string }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `s:${strip.id}` });
-  const output = strip.kind === 'bus' || strip.kind === 'mtx';
   return (
     <div ref={setNodeRef} className={`strip${owner ? ' used' : ''}${isDragging ? ' dragging' : ''}`} {...attributes} {...listeners}
       aria-label={`${strip.label} ${strip.name}`} aria-roledescription="voie déplaçable">
@@ -67,9 +66,7 @@ function StripItem({ strip, owner }: { strip: Strip; owner?: string }) {
           <Icon name="person" size={11} />
           {!strip.name || strip.name.toLowerCase().includes(owner.toLowerCase()) ? '' : owner}
         </span>
-      ) : (output || strip.stereo) && (
-        <span className="pill small">{strip.stereo ? 'Stéréo' : 'Mono'}</span>
-      )}
+      ) : null}
     </div>
   );
 }

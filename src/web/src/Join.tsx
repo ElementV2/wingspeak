@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { AppState, Person, Strip } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity, useSnap } from './api.ts';
 import { Sheet } from './ui.tsx';
+import { stripChoice } from './Person.tsx';
 
 /**
  * Arriving on WingSpeak: pick your mic (the console input) and your ear (the bus in your
@@ -57,10 +58,9 @@ export function Join({ state, onDone, current }: { state: AppState; onDone?: () 
   const option = (st: Strip, field: 'mic' | 'ear') => {
     const found = people.find((p) => p[field] === st.id);
     const owner = found && found.id !== current?.id ? found : undefined; // one's own strips need no name
-    const output = st.kind === 'bus' || st.kind === 'mtx';
     return (
       <option key={st.id} value={st.id}>
-        {`${st.label}${st.name ? ' · ' + st.name : ''}${output ? (st.stereo ? ' (stéréo)' : ' (mono)') : ''}${owner ? ' — ' + owner.name : ''}`}
+        {stripChoice(st, owner?.name)}
       </option>
     );
   };

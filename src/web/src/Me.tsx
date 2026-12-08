@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { LISTEN_MUTE_DB, type AppState, type Person, type Strip } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity } from './api.ts';
-import { Avatar, type StripIndex } from './Person.tsx';
+import { Avatar, stripChoice, type StripIndex } from './Person.tsx';
 import { DbSlider, Icon, Popover, Sheet, Toggle, fmtDb } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
@@ -39,11 +39,11 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
         <div className="where">{room ? <>Dans <b>{room.name}</b></> : 'Hors groupe'}</div>
       </div>
       <div className="routes">
-        <span className={`route${me.micMuted ? ' off' : ''}`} title={mic ? `Micro : ${mic.label}${mic.name ? ' · ' + mic.name : ''}` : 'Aucun micro'}>
+        <span className={`route${me.micMuted ? ' off' : ''}`} title={mic ? `Micro : ${mic.label}` : 'Aucun micro'}>
           <Icon name="mic" size={13} /> {mic ? mic.label : 'Aucun micro'}
         </span>
-        <span className={`route${deaf ? ' off' : ''}`} title={ear ? `Écoute : ${ear.label}${ear.name ? ' · ' + ear.name : ''}` : 'Aucune écoute'}>
-          <Icon name="ear" size={13} /> {ear ? `${ear.label} · ${ear.stereo ? 'stéréo' : 'mono'}` : 'Aucune écoute'}
+        <span className={`route${deaf ? ' off' : ''}`} title={ear ? `Écoute : ${ear.label}` : 'Aucune écoute'}>
+          <Icon name="ear" size={13} /> {ear ? ear.label : 'Aucune écoute'}
         </span>
       </div>
       <div className="actions">
@@ -82,10 +82,9 @@ function MySettings({ me, state, strips, online, onClose }: { me: Person; state:
   };
   const option = (st: Strip, field: 'mic' | 'ear') => {
     const owner = people.find((p) => p[field] === st.id && p.id !== me.id);
-    const output = st.kind === 'bus' || st.kind === 'mtx';
     return (
       <option key={st.id} value={st.id} disabled={!!owner}>
-        {`${st.label}${st.name ? ' · ' + st.name : ''}${output ? (st.stereo ? ' (stéréo)' : ' (mono)') : ''}${owner ? ' — ' + owner.name : ''}`}
+        {stripChoice(st, owner?.name)}
       </option>
     );
   };
