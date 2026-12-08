@@ -112,7 +112,7 @@ bun run typecheck
 bun run build        # dist\app\WingSpeak.exe et dist\installer\WingSpeak-Setup-x.y.z.exe (Inno Setup 6)
 ```
 
-Publier une version : changez `version` dans `package.json`, committez, puis poussez le tag correspondant (`git tag v0.2.0 && git push --tags`). Le workflow **Release** construit l'installateur et publie la release.
+Publier une version : changez `version` dans `package.json`, écrivez ses notes dans `docs/releases/vX.Y.Z.md` (elles s'affichent dans le bandeau de mise à jour), committez, puis poussez le tag correspondant (`git tag vX.Y.Z && git push origin vX.Y.Z`). Le workflow **Release** construit l'installateur et publie la release.
 
 Les données (personnes, groupes, configurations, options) sont dans `%APPDATA%\WingSpeak\wingspeak.json`, le journal dans `wingspeak.log` à côté.
 

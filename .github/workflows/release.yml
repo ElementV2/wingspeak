@@ -20,6 +20,10 @@ jobs:
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ("v$v" -ne "${{ github.ref_name }}") { throw "Le tag ${{ github.ref_name }} ne correspond pas à package.json ($v)" }
+      - name: Release notes exist
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "docs/releases/${{ github.ref_name }}.md")) { throw "Notes manquantes : docs/releases/${{ github.ref_name }}.md" }
       - run: bunx tsc --noEmit -p tsconfig.json
       - run: bun test
       - name: Inno Setup
@@ -30,4 +34,4 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/installer/WingSpeak-Setup-*.exe
-          generate_release_notes: true
+          body_path: docs/releases/${{ github.ref_name }}.md
