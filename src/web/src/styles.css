@@ -25,6 +25,9 @@
   --control: rgba(255, 255, 255, 0.14);
   --control-border: rgba(255, 255, 255, 0.04);
   --hover: rgba(255, 255, 255, 0.08);
+  --press: rgba(255, 255, 255, 0.13);
+  --control-hover: rgba(255, 255, 255, 0.22);
+  --control-press: rgba(255, 255, 255, 0.1);
   --field: rgba(255, 255, 255, 0.06);
   --field-border: rgba(255, 255, 255, 0.11);
   --track: rgba(255, 255, 255, 0.15);
@@ -58,6 +61,9 @@
     --control: #fff;
     --control-border: rgba(0, 0, 0, 0.15);
     --hover: rgba(0, 0, 0, 0.055);
+    --press: rgba(0, 0, 0, 0.1);
+    --control-hover: #f2f2f2;
+    --control-press: #e4e4e4;
     --field: #fff;
     --field-border: rgba(0, 0, 0, 0.16);
     --track: rgba(0, 0, 0, 0.12);
@@ -245,8 +251,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   color: var(--text);
   transition: filter 0.12s, background 0.12s, opacity 0.12s;
 }
-.btn:hover:not(:disabled) { filter: brightness(1.12); }
-.btn:active:not(:disabled) { filter: brightness(0.92); }
 .btn:disabled { opacity: 0.45; }
 .btn:focus-visible, .iconbtn:focus-visible, .mute:focus-visible, .toggle:focus-visible, .segmented button:focus-visible {
   outline: none;
@@ -256,7 +260,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .btn.danger { background: var(--red); color: #fff; border-color: transparent; }
 .btn.small { height: 24px; padding: 0 10px; font-size: 12px; }
 .btn.ghost { background: transparent; border-color: transparent; }
-.btn.ghost:hover:not(:disabled) { background: var(--hover); filter: none; }
 .btn.large { height: 36px; font-size: 14px; border-radius: 8px; }
 .btn.block { width: 100%; }
 
@@ -293,7 +296,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 }
 .select > svg { flex: none; color: var(--tertiary); }
 .select-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.select:hover, .select[aria-expanded='true'] { background-color: var(--hover); }
 .select:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 /* A list that looks like a field (left aligned, bordered). */
 .select.boxed {
@@ -304,7 +306,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   border-color: var(--field-border);
   background-color: var(--field);
 }
-.select.boxed:hover, .select.boxed[aria-expanded='true'] { border-color: var(--tertiary); }
 
 /* The list a Select opens: the menu panel, a check on the current choice, details on the right. */
 .menu.listbox { max-height: min(360px, calc(100vh - 16px)); overflow-y: auto; }
@@ -360,7 +361,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.2);
   transition: transform 0.1s;
 }
-.slider:active .knob { transform: scale(1.06); }
+.slider:not(.disabled):active .knob { transform: scale(1.14); }
 .slider.disabled .fill { background: var(--tertiary); }
 .slider:focus-visible { outline: none; }
 .slider:focus-visible .knob { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
@@ -399,7 +400,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   color: var(--text);
   transition: background 0.15s, color 0.15s;
 }
-.mute:hover:not(:disabled) { filter: brightness(1.12); }
 .mute:disabled { opacity: 0.45; }
 .mute.on { background: var(--red); color: #fff; }
 .mute.big { width: 44px; height: 36px; border-radius: 8px; }
@@ -413,7 +413,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   flex: none;
   transition: background 0.12s, color 0.12s;
 }
-.iconbtn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .iconbtn.active { color: var(--accent); }
 .iconbtn.active.orange { color: var(--orange); }
 .iconbtn:disabled { opacity: 0.35; }
@@ -476,7 +475,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   touch-action: none;
   transition: background 0.1s;
 }
-.strip:hover { background: var(--hover); }
 .strip .bar { width: 3px; height: 16px; border-radius: 2px; background: var(--tertiary); flex: none; }
 .strip .label { color: var(--tertiary); font-size: 12px; width: 52px; flex: none; }
 .strip .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -514,7 +512,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   font-weight: 500;
   transition: background 0.12s, color 0.12s;
 }
-.new-room:hover:not(.static) { background: var(--hover); color: var(--text); }
 .new-room.static { color: var(--tertiary); font-weight: 400; }
 .new-room span { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -622,11 +619,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   color: var(--text);
   transition: background 0.15s, color 0.15s, filter 0.12s;
 }
-.big-toggle:hover:not(:disabled) { filter: brightness(1.15); }
 .big-toggle:disabled { opacity: 0.4; }
 .big-toggle.on { background: var(--red); color: #fff; }
 .big-toggle.plain { background: transparent; color: var(--secondary); }
-.big-toggle.plain:hover { background: var(--hover); color: var(--text); filter: none; }
 .big-toggle:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
 
 /* Réglages sheet: one level per line, sliders lined up. */
@@ -815,7 +810,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   white-space: nowrap;
   transition: background 0.12s, color 0.12s;
 }
-.prefs-toolbar button:hover { background: var(--hover); color: var(--text); }
 .prefs-toolbar button.on { background: var(--hover); color: var(--accent); }
 .prefs-toolbar .ico { position: relative; display: grid; place-items: center; width: 22px; height: 22px; }
 .prefs-toolbar .badge { position: absolute; top: 0; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--window); }
@@ -845,6 +839,49 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .me-bar .routes { order: 3; flex-basis: 100%; justify-content: flex-start; }
 }
 
+/* ───────────── interaction states ─────────────
+   Everything that can be clicked answers the pointer the same way, in one place:
+   - neutral filled controls get lighter on hover and darker when pressed;
+   - coloured ones (accent, red, a switch that is on) brighten, then dim when pressed;
+   - quiet ones (icons, ghost buttons, lists, tabs, rows) get a hover background, stronger when pressed. */
+
+.btn:not(.primary):not(.danger):not(.ghost):hover:not(:disabled),
+.mute:not(.on):hover:not(:disabled),
+.big-toggle:not(.on):not(.plain):hover:not(:disabled),
+.select.boxed:hover:not(:disabled), .select.boxed[aria-expanded='true'] { background-color: var(--control-hover); }
+.btn:not(.primary):not(.danger):not(.ghost):active:not(:disabled),
+.mute:not(.on):active:not(:disabled),
+.big-toggle:not(.on):not(.plain):active:not(:disabled),
+.select.boxed:active { background-color: var(--control-press); }
+
+.btn.primary:hover:not(:disabled), .btn.danger:hover:not(:disabled),
+.mute.on:hover:not(:disabled), .big-toggle.on:hover:not(:disabled),
+.toggle.on:hover:not(:disabled) { filter: brightness(1.12); }
+.btn.primary:active:not(:disabled), .btn.danger:active:not(:disabled),
+.mute.on:active:not(:disabled), .big-toggle.on:active:not(:disabled),
+.toggle.on:active:not(:disabled) { filter: brightness(0.88); }
+
+.btn.ghost:hover:not(:disabled), .iconbtn:hover:not(:disabled), .big-toggle.plain:hover:not(:disabled),
+.select:not(.boxed):hover, .select:not(.boxed)[aria-expanded='true'],
+.segmented button:not(.on):hover, .prefs-toolbar button:not(.on):hover,
+button.row.link:hover, .strip:hover, .new-room:hover:not(.static) { background-color: var(--hover); color: var(--text); }
+.btn.ghost:active:not(:disabled), .iconbtn:active:not(:disabled), .big-toggle.plain:active:not(:disabled),
+.select:not(.boxed):active, .segmented button:not(.on):active, .prefs-toolbar button:not(.on):active,
+button.row.link:active, .strip:active, .new-room:active:not(.static) { background-color: var(--press); }
+
+/* A switch that is off: its track lights up. */
+.toggle:not(.on):hover:not(:disabled) { background: rgba(255, 255, 255, 0.28); }
+@media (prefers-color-scheme: light) { .toggle:not(.on):hover:not(:disabled) { background: rgba(0, 0, 0, 0.24); } }
+
+/* People rows: the inset highlight shape shows under the pointer. */
+.person:not(.ghost):hover::before { background: var(--hover); }
+.person.me:hover::before { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.person.drop:hover::before { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* Sliders: the knob grows a little under the pointer, so it reads as something to grab. */
+.slider:not(.disabled):hover .knob { transform: scale(1.08); }
+.slider:not(.disabled):hover .track { background: color-mix(in srgb, var(--text) 22%, transparent); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   /* Not a motion, a colour that fades: the proof a drop worked stays. */
@@ -856,7 +893,6 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 
 /* rows that open something, small helpers */
 button.row { width: 100%; border: none; background: transparent; text-align: left; font: inherit; color: inherit; }
-button.row.link:hover { background: var(--hover); }
 .group > button.row:first-child { border-radius: var(--r-group) var(--r-group) 0 0; }
 .group > button.row:last-child { border-radius: 0 0 var(--r-group) var(--r-group); }
 .row .trail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 60%; text-align: right; }
