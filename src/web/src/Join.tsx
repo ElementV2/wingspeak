@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { AppState, Person } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity, useSnap } from './api.ts';
 import { Avatar } from './Person.tsx';
-import { StripFields, buildStripIndex, routeLabel, type StripIndex } from './strips.tsx';
+import { StripFields, buildStripIndex, routeSummary, type StripIndex } from './strips.tsx';
 import { FormGroup, Icon, NameRow, Sheet, byName } from './ui.tsx';
 
 /** Past this many people, the list gets a search field. */
@@ -75,9 +75,7 @@ function PeopleList({ people, online, strips, onPick }: {
             <Avatar person={p} size={28} />
             <span className="stack grow">
               <span className="trunc">{p.name}</span>
-              <span className="hint trunc">
-                {routeLabel('mic', p.mic, p.mic ? strips.sources.get(p.mic) : undefined)} · {routeLabel('ear', p.ear, p.ear ? strips.mixes.get(p.ear) : undefined)}
-              </span>
+              <span className="hint trunc">{routeSummary(p, strips)}</span>
             </span>
             {online.has(p.id) && <span className="pill small quiet">Déjà connecté</span>}
             <Icon name="chevron" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />

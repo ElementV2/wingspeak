@@ -340,8 +340,11 @@ export class Engine implements DriverHost {
     if (other) throw new PermissionError(`${field === 'mic' ? 'Ce micro' : 'Cette écoute'} est déjà à ${other.name}`);
   }
 
-  /** Returns the id of a person it created, so the server can tell the browser who it now is. */
-  handle(msg: ClientMsg, a: Actor): { createdId?: string } | void {
+  /**
+   * Returns what the server must tell the browser that asked: the person it created (it is now
+   * them), or the question to ask before pre-fader changes mixes nobody uses here.
+   */
+  handle(msg: ClientMsg, a: Actor): { createdId?: string; prepareConfirm?: { sends: number; neighbours: string[] } } | void {
     switch (msg.t) {
       case 'person.create': {
         // Anyone may set themselves up (name, their mic, their ear); the régie may create anybody.
@@ -481,16 +484,24 @@ export class Engine implements DriverHost {
       }
       case 'console.prepare': {
         this.requireRegie(a);
-        let n = 0;
+        const pairs: [Strip, Strip][] = [];
         for (const w of computeRouting(this.data.rooms, this.data.persons).values()) {
           const src = this.driver.source(w.mic);
           const mix = this.driver.mix(w.ear);
-          if (src && mix) {
-            this.driver.prepareSend(src, mix);
-            n++;
-          }
+          if (src && mix) pairs.push([src, mix]);
         }
-        this.events.toast('info', `${plural(n, 'envoi')} ${n > 1 ? 'passés' : 'passé'} en pré-fader`, a);
+        // Mixes that would change too without being anyone's ear: asked about first.
+        const ears = new Set(pairs.map(([, mix]) => mix.id));
+        const neighbours = new Map<string, Strip>();
+        for (const id of ears) {
+          const other = this.driver.tapNeighbour(this.driver.mix(id)!);
+          if (other && !ears.has(other.id)) neighbours.set(other.id, other);
+        }
+        if (neighbours.size && !msg.confirm) {
+          return { prepareConfirm: { sends: pairs.length, neighbours: [...neighbours.values()].map((st) => (st.name ? `${st.label} (${st.name})` : st.label)) } };
+        }
+        for (const [src, mix] of pairs) this.driver.prepareSend(src, mix);
+        this.events.toast('info', `${plural(pairs.length, 'envoi')} ${pairs.length > 1 ? 'passés' : 'passé'} en pré-fader`, a);
         return;
       }
       case 'auto.persons': {

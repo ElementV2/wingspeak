@@ -827,6 +827,8 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 .sheet-head { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: var(--gap) var(--gap) 4px; font-weight: 600; }
 .sheet-body { overflow: auto; padding: 12px var(--pad) var(--pad); display: flex; flex-direction: column; gap: var(--gap); }
 .sheet-body > .message { color: var(--secondary); text-align: center; line-height: 1.5; margin: 0; }
+/* A sheet's explanation, above its panel. */
+.sheet-text { margin: 0 var(--inset); line-height: 1.5; }
 .sheet-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px var(--gap); border-top: 1px solid var(--separator); }
 .sheet-foot .spacer { flex: 1; }
 

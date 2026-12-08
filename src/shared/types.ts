@@ -162,7 +162,7 @@ export type ClientMsg =
   | { t: 'settings.update'; patch: Partial<Omit<Settings, 'hasPin'>> & { pin?: string } }
   | { t: 'console.scan' }
   | { t: 'console.reconnect' }
-  | { t: 'console.prepare' }
+  | { t: 'console.prepare'; confirm?: boolean }
   | { t: 'auto.persons' }
   | { t: 'preset.save'; name: string }
   | { t: 'preset.load'; id: string }
@@ -183,6 +183,8 @@ export type ServerMsg =
   | { t: 'log'; lines: LogLine[]; reset?: boolean }
   | { t: 'update'; info: UpdateInfo }
   | { t: 'created'; personId: string }
+  /** Pre-fader would also change mixes nobody uses here (X32: the tap is shared by a pair of buses). */
+  | { t: 'prepare.confirm'; sends: number; neighbours: string[] }
   | { t: 'network'; interfaces: NetInterface[]; urls: string[]; port: number; portTaken: number | null }
   | { t: 'toast'; kind: 'info' | 'error'; text: string };
 

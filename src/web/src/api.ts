@@ -29,6 +29,8 @@ export interface Snap {
   /** The port the server listens on, and the one it wanted if another application had it. */
   port: number | null;
   portTaken: number | null;
+  /** The server asks before pre-fader changes mixes nobody uses here. */
+  prepareConfirm: { sends: number; neighbours: string[] } | null;
   urls: string[];
   interfaces: NetInterface[];
   state: AppState | null;
@@ -68,6 +70,7 @@ let snap: Snap = {
   role: 'participant',
   port: null,
   portTaken: null,
+  prepareConfirm: null,
   urls: [],
   interfaces: [],
   state: null,
@@ -191,6 +194,9 @@ function onMessage(m: ServerMsg) {
     case 'network':
       set({ interfaces: m.interfaces, urls: m.urls, port: m.port, portTaken: m.portTaken });
       return;
+    case 'prepare.confirm':
+      set({ prepareConfirm: { sends: m.sends, neighbours: m.neighbours } });
+      return;
     case 'created':
       patchIdentity({ personId: m.personId });
       return;
@@ -220,6 +226,16 @@ export function updatePerson(id: string, patch: Partial<Person>) {
 /** Into a group (at the end), or out of every group with null. */
 export function movePerson(id: string, roomId: string | null) {
   send({ t: 'person.move', id, roomId });
+}
+
+/** Pre-fader for the sends in use: asked again with `confirm` once the user accepted the warning. */
+export function prepareSends(confirm = false) {
+  set({ prepareConfirm: null });
+  send({ t: 'console.prepare', confirm });
+}
+
+export function dismissPrepare() {
+  set({ prepareConfirm: null });
 }
 
 /** Changes this browser's identity, if it has one. */

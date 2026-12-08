@@ -1,7 +1,7 @@
 import type { Strip } from '../../shared/types.ts';
 import { x32Color } from '../../shared/colors.ts';
 import { f, i, numArg, strArg, type OscMessage } from '../osc.ts';
-import { makeStrip, sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
+import { makeStrip, pairedBus, sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
 import { parseXinfo } from './identity.ts';
 import { OscDriver } from './oscdriver.ts';
 import { dbToX32, x32ToDb } from './x32law.ts';
@@ -251,6 +251,10 @@ export class X32Driver extends OscDriver {
       this.noteWritten(src, physId('bus', Number(bus)), false, 0);
       this.pairedSends.delete(key);
     }
+  }
+
+  tapNeighbour(mix: Strip): Strip | undefined {
+    return pairedBus(this.topology.mixes, mix);
   }
 
   prepareSend(src: Strip, mix: Strip) {

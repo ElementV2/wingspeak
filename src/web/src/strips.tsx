@@ -1,5 +1,5 @@
 import type { Person, Strip } from '../../shared/types.ts';
-import { Select, type SelectOption } from './ui.tsx';
+import { Select, byName, type SelectOption } from './ui.tsx';
 
 /** The console's strips by id, and who uses each one (as mic or as ear). */
 export interface StripIndex {
@@ -84,4 +84,18 @@ export function StripFields({ mic, ear, onMic, onEar, index, self, lockTaken, la
       </div>
     </>
   );
+}
+
+/** A person's mic and ear in one line: "Ch 3 · Bus 3". */
+export function routeSummary(p: Person, index: StripIndex): string {
+  const mic = p.mic ? index.sources.get(p.mic) : undefined;
+  const ear = p.ear ? index.mixes.get(p.ear) : undefined;
+  return `${routeLabel('mic', p.mic, mic)} · ${routeLabel('ear', p.ear, ear)}`;
+}
+
+/** Everyone the régie prepared, sorted by name, as the choices of a "who am I" list. */
+export function personOptions(persons: Record<string, Person>, index: StripIndex): SelectOption[] {
+  return Object.values(persons)
+    .sort((a, b) => byName.compare(a.name, b.name))
+    .map((p) => ({ value: p.id, label: p.name, detail: routeSummary(p, index) }));
 }

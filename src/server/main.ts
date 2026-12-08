@@ -306,6 +306,7 @@ function onMessage(c: Client, msg: ClientMsg) {
   const before = { ...store.data.settings };
   try {
     const result = engine.handle(msg, { role: c.role, personId: c.personId, clientId: c.id });
+    if (result?.prepareConfirm) send(c, { t: 'prepare.confirm', ...result.prepareConfirm });
     if (msg.t === 'person.create' && msg.self && result?.createdId) {
       // This browser is now that person.
       c.personId = result.createdId;

@@ -334,3 +334,25 @@ test('bad requests change nothing', async () => {
   expect(() => engine.handle({ t: 'person.update', id: p.id, patch: { id: 'x' } as never }, regie)).toThrow();
   engine.shutdown();
 });
+
+test('pre-fader asks first when an X32 pair would change a bus nobody uses', async () => {
+  const { engine, store } = await setup();
+  engine.handle({ t: 'settings.update', patch: { simModel: 'x32' } }, regie);
+  await wait(700);
+  engine.handle({ t: 'person.create', name: 'A', mic: 'ch:1', ear: 'bus:3' }, regie);
+  // Bus 4 shares bus 3's tap and is nobody's ear: asked, nothing written yet.
+  const ask = engine.handle({ t: 'console.prepare' }, regie);
+  expect(ask?.prepareConfirm?.neighbours).toEqual(['Bus 4 (Ear Cadreur 3)']);
+  // Once bus 4 is someone's ear too, nothing to ask.
+  engine.handle({ t: 'person.create', name: 'B', mic: 'ch:2', ear: 'bus:4' }, regie);
+  expect(engine.handle({ t: 'console.prepare' }, regie)).toBeUndefined();
+  // Confirmed: applied even with a neighbour.
+  const c = Object.values(store.data.persons).find((p) => p.name === 'B')!;
+  engine.handle({ t: 'person.update', id: c.id, patch: { ear: null } }, regie);
+  expect(engine.handle({ t: 'console.prepare', confirm: true }, regie)).toBeUndefined();
+  // On a WING there is no shared tap: never asked.
+  engine.handle({ t: 'settings.update', patch: { simModel: 'wing' } }, regie);
+  await wait(700);
+  expect(engine.handle({ t: 'console.prepare' }, regie)).toBeUndefined();
+  engine.shutdown();
+});

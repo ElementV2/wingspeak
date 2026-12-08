@@ -69,6 +69,14 @@ export abstract class Driver {
     return Math.abs(a - b) <= 0.5;
   }
 
+  /**
+   * The mix whose send tap (pre/post) is set together with this one's, if any: setting one sets the
+   * other. None on most consoles; on an X32 the tap belongs to a pair of buses.
+   */
+  tapNeighbour(_mix: Strip): Strip | undefined {
+    return undefined;
+  }
+
   source(id: string): Strip | undefined {
     return findStrip(this.topology.sources, id);
   }
@@ -118,6 +126,13 @@ export abstract class Driver {
     }
     if (diff) this.changed('topology');
   }
+}
+
+/** X32 rule: a bus on its own shares its send tap with the other bus of its pair (3 with 4); a linked pair is one mix. */
+export function pairedBus(mixes: Strip[], mix: Strip): Strip | undefined {
+  if (mix.kind !== 'bus' || mix.members.length !== 1) return undefined;
+  const n = mix.members[0]!;
+  return findStrip(mixes, `bus:${n % 2 ? n + 1 : n - 1}`);
 }
 
 /**

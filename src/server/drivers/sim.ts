@@ -1,6 +1,6 @@
 import { MIN_DB, type SimModel, type Strip, type StripKind } from '../../shared/types.ts';
 import { WING_COLORS, x32Color } from '../../shared/colors.ts';
-import { Driver, makeStrip, sendKey, type DriverHost, type SendState } from './driver.ts';
+import { Driver, makeStrip, pairedBus, sendKey, type DriverHost, type SendState } from './driver.ts';
 
 // A console in memory, shaped like a WING or an X32, to build and demo without hardware.
 
@@ -87,6 +87,11 @@ export class SimDriver extends Driver {
   setMixFader(mix: Strip, db: number) {
     this.host.log('out', `${mix.label} fader ${db.toFixed(1)} dB`);
     this.patchStrip(mix, { faderDb: db });
+  }
+
+  /** Shaped like the console it plays: an X32 shares the tap of a pair of buses. */
+  tapNeighbour(mix: Strip): Strip | undefined {
+    return this.model === 'x32' ? pairedBus(this.topology.mixes, mix) : undefined;
   }
 
   prepareSend(src: Strip, mix: Strip) {

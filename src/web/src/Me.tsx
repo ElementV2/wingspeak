@@ -4,8 +4,8 @@ import { movePerson, patchIdentity, updatePerson } from './api.ts';
 import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, LevelSlider, SelfMonitorRow } from './Controls.tsx';
 import { Avatar } from './Person.tsx';
-import { StripFields, routeLabel, routeText, type StripIndex } from './strips.tsx';
-import { Icon, Mute, Popover, Sheet } from './ui.tsx';
+import { StripFields, personOptions, routeLabel, routeText, type StripIndex } from './strips.tsx';
+import { Icon, Mute, Popover, Select, Sheet } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
 // two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
@@ -44,13 +44,19 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
           <Icon name="gear" size={20} stroke={2} />
         </button>
       </div>
-      {settings && <MySettings me={me} strips={strips} online={online} onClose={() => setSettings(false)} />}
+      {settings && <MySettings me={me} persons={state.persons} strips={strips} online={online} onClose={() => setSettings(false)} />}
     </div>
   );
 }
 
 /** Everything about me in one place: my strips and name, then the levels. */
-function MySettings({ me, strips, online, onClose }: { me: Person; strips: StripIndex; online: boolean; onClose: () => void }) {
+function MySettings({ me, persons, strips, online, onClose }: {
+  me: Person;
+  persons: Record<string, Person>;
+  strips: StripIndex;
+  online: boolean;
+  onClose: () => void;
+}) {
   const [name, setName] = useState(me.name);
   const sent = useRef(me.name);
   const ear = me.ear ? strips.mixes.get(me.ear) : undefined;
@@ -63,22 +69,26 @@ function MySettings({ me, strips, online, onClose }: { me: Person; strips: Strip
     update({ name: v });
     patchIdentity({ name: v });
   };
-  const leave = () => {
-    patchIdentity({ personId: null });
+  // Another person the régie prepared: this browser becomes them (the sheet closes, it was about me).
+  const become = (id: string) => {
+    const p = persons[id];
+    if (!p || id === me.id) return;
+    commitName();
+    patchIdentity({ personId: p.id, name: p.name });
     onClose();
   };
 
   return (
     <Sheet title="Réglages" medium onClose={() => { commitName(); onClose(); }} footer={
-      <>
-        <button type="button" className="btn ghost" onClick={leave}>Ce n’est pas moi</button>
-        <span className="spacer" />
-        <button type="button" className="btn primary" onClick={() => { commitName(); onClose(); }}>OK</button>
-      </>
+      <button type="button" className="btn primary" onClick={() => { commitName(); onClose(); }}>OK</button>
     }>
       <section className="section">
         <div className="section-title">Moi</div>
         <div className="group">
+          <div className="row">
+            <span className="grow">Je suis</span>
+            <Select className="boxed wider" value={me.id} label="Je suis" onChange={become} options={personOptions(persons, strips)} />
+          </div>
           <div className="row">
             <span className="grow">Nom</span>
             <input className="field wider" value={name} maxLength={NAME_MAX} aria-label="Nom"

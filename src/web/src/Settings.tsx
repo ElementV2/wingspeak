@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ConsoleKind, Preset, Settings as S } from '../../shared/types.ts';
-import { getIdentity, patchIdentity, send, setIdentity, subscribeLog, toast, updateSettings, useSnap } from './api.ts';
+import { dismissPrepare, getIdentity, patchIdentity, prepareSends, send, setIdentity, subscribeLog, toast, updateSettings, useSnap } from './api.ts';
 import { Icon, Segmented, Sheet, Toggle, consoleStatus, fmtClock, fmtDateTime } from './ui.tsx';
 import { LevelRow } from './Controls.tsx';
 import { UpdatePanel } from './Update.tsx';
@@ -162,9 +162,10 @@ export function RoutingTab({ settings }: { settings: S }) {
             <span>Passer les envois en pré-fader</span>
             <span className="hint">Règle en « PRE » chaque envoi micro → écoute utilisé, pour que les faders de la face n’agissent pas sur les écoutes.</span>
           </div>
-          <button type="button" className="btn" onClick={() => send({ t: 'console.prepare' })}>Appliquer</button>
+          <button type="button" className="btn" onClick={() => prepareSends()}>Appliquer</button>
         </div>
       </div>
+      <PrepareConfirm />
       <p className="note">
         WingSpeak ne touche qu’aux envois des micros vers les écoutes attribuées, au volume et au mute de ces écoutes.
         Les voies elles-mêmes, la face et la façade ne sont jamais modifiées.
@@ -204,6 +205,33 @@ export function PresetsTab() {
       )}
       <p className="note">Une configuration garde les personnes, leurs micros et écoutes, et les groupes. Charger remplace la disposition actuelle pour tout le monde.</p>
     </>
+  );
+}
+
+/**
+ * Before pre-fader also changes mixes nobody uses here: on an X32 the pre/post tap belongs to a pair
+ * of buses, so an ear alone in its pair moves its neighbour's tap too (for the same mics only).
+ */
+function PrepareConfirm() {
+  const ask = useSnap((s) => s.prepareConfirm);
+  if (!ask) return null;
+  const many = ask.neighbours.length > 1;
+  return (
+    <Sheet title="Passer en pré-fader ?" narrow onClose={dismissPrepare} footer={
+      <>
+        <button type="button" className="btn" onClick={dismissPrepare}>Annuler</button>
+        <button type="button" className="btn primary" autoFocus onClick={() => prepareSends(true)}>Appliquer quand même</button>
+      </>
+    }>
+      <p className="sheet-text">
+        Sur cette console, le réglage pré/post se fait par paire de bus. {many ? 'Ces bus, qui ne sont' : 'Ce bus, qui n’est'} l’écoute
+        de personne ici, {many ? 'passeront' : 'passera'} aussi en pré-fader pour les micros de WingSpeak :
+      </p>
+      <div className="group">
+        {ask.neighbours.map((n) => <div className="row" key={n}>{n}</div>)}
+      </div>
+      <p className="note">Les autres entrées et leurs envois ne changent pas. Pour l’éviter, liez ces bus par paires sur la console, ou donnez les deux bus d’une paire comme écoutes.</p>
+    </Sheet>
   );
 }
 
