@@ -93,9 +93,25 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .secondary { color: var(--secondary); }
 .tertiary { color: var(--tertiary); }
 
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: var(--track); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-track { background: transparent; }
+/* No native scrollbars: they take room and shift the layout. scrollbars.ts draws a floating one. */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
+.overlay-thumb {
+  position: fixed;
+  z-index: 100;
+  width: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.32);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, background 0.15s;
+}
+.overlay-thumb.on { opacity: 1; pointer-events: auto; }
+.overlay-thumb:hover, .overlay-thumb.drag { background: rgba(255, 255, 255, 0.5); }
+@media (prefers-color-scheme: light) {
+  .overlay-thumb { background: rgba(0, 0, 0, 0.3); }
+  .overlay-thumb:hover, .overlay-thumb.drag { background: rgba(0, 0, 0, 0.45); }
+}
 
 
 /* One spacing scale everywhere: 4 · 8 · 12 · 16 · 20 · 24.
