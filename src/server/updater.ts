@@ -181,14 +181,16 @@ export class Updater {
       const total = asset.size || Number(res.headers.get('content-length')) || 0;
       const hasher = new Bun.CryptoHasher('sha256');
       fs.mkdirSync(folder, { recursive: true });
-      const out = Bun.file(file).writer(); // written as it arrives: the installer never sits in memory
+      // Written as it arrives (the installer never sits in memory), with Node's stream: Bun's own
+      // file writer leaves the file unrunnable for a moment after it closes (EBUSY on Windows).
+      const out = fs.createWriteStream(file);
       let done = 0;
       let lastReport = 0;
       try {
         for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
           clearTimeout(idle);
           idle = setTimeout(() => stalled.abort(), STALL_MS);
-          out.write(chunk);
+          if (!out.write(chunk)) await new Promise<void>((r) => out.once('drain', () => r()));
           hasher.update(chunk);
           done += chunk.length;
           if (total && Date.now() - lastReport > 200) {
@@ -197,7 +199,10 @@ export class Updater {
           }
         }
       } finally {
-        await out.end();
+        await new Promise<void>((resolve, reject) => {
+          out.once('error', reject);
+          out.end(() => resolve());
+        });
       }
       if (asset.size && done !== asset.size) throw new Error('le fichier reçu est incomplet');
       if (asset.sha256 && hasher.digest('hex') !== asset.sha256) throw new Error('le fichier reçu ne correspond pas à celui qui a été publié');

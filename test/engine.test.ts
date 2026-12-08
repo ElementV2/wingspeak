@@ -406,3 +406,23 @@ test.if(process.platform === 'win32')('the installer is started even while the a
   expect(Date.now() - t1).toBeLessThan(1000);
   await wait(500); // whoami has finished: the folder can go
 }, 15000);
+
+test.if(process.platform === 'win32')('a downloaded update starts at the first try (no EBUSY from the download itself)', async () => {
+  const { Updater } = await import('../src/server/updater.ts');
+  const bytes = fs.readFileSync(path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'whoami.exe'));
+  const sha = new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+  const server = Bun.serve({ port: 0, fetch: () => new Response(bytes) });
+  let started = 0;
+  const u = new Updater('0.0.1', null, () => {}, () => { started = Date.now(); });
+  // As after a check that found a newer release (installed copy, asset known).
+  Object.assign(u, { asset: { url: `http://127.0.0.1:${server.port}/Setup.exe`, size: bytes.length, sha256: sha } });
+  u.info = { ...u.info, stage: 'available', latest: '9.9.9', canInstall: true };
+  const t0 = Date.now();
+  await u.install();
+  server.stop(true);
+  expect(u.info.error).toBeNull();
+  expect(started).toBeGreaterThan(0);
+  // The retry waits 500 ms: started well before means the very first launch worked.
+  expect(started - t0).toBeLessThan(450);
+  await wait(500);
+}, 15000);
