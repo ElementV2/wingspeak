@@ -3,7 +3,7 @@ import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
-import { NAME_MAX, type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
+import { type AppState, type ClientPresence, type ConsoleInfo, type Person, type Room, type Strip } from '../../shared/types.ts';
 import { PALETTE } from '../../shared/colors.ts';
 import { movePerson, send, updatePerson, useIdentity, useSnap } from './api.ts';
 import { Avatar, PersonRow } from './Person.tsx';
@@ -13,7 +13,7 @@ import { Join } from './Join.tsx';
 import { Sidebar, StripTag } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
 import { MeBar, SelfVolume, UserVolume } from './Me.tsx';
-import { Connecting, Icon, Menu, Notices, Select, ServerLost, Sheet, Toasts, byName, consoleModel, consoleStatus, useLasting, type MenuItem } from './ui.tsx';
+import { Connecting, FormGroup, Icon, Menu, NameRow, Notices, Select, ServerLost, Sheet, Toasts, byName, consoleModel, consoleStatus, useLasting, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
 
@@ -421,12 +421,8 @@ function PersonSheet({ rooms, strips, onClose }: { rooms: Room[]; strips: StripI
         <button type="button" className="btn primary" disabled={!ready} onClick={submit}>Créer</button>
       </>
     }>
-      <form className="group" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <div className="row">
-          <span className="grow">Nom</span>
-          <input className="field wide" autoFocus value={name} maxLength={NAME_MAX} placeholder={placeholder}
-            onChange={(e) => setName(e.target.value)} aria-label="Nom" />
-        </div>
+      <FormGroup onSubmit={submit}>
+        <NameRow value={name} onChange={setName} placeholder={placeholder} autoFocus />
         <StripFields mic={mic} ear={ear} onMic={setMic} onEar={setEar} index={strips} lockTaken={false}
           labels={['Micro', 'Écoute']} none={['Aucun', 'Aucune']} />
         <div className="row">
@@ -434,8 +430,7 @@ function PersonSheet({ rooms, strips, onClose }: { rooms: Room[]; strips: StripI
           <Select className="boxed wide" value={roomId} label="Groupe" onChange={setRoomId}
             options={[{ value: '', label: 'Hors groupe' }, ...rooms.map((r) => ({ value: r.id, label: r.name }))]} />
         </div>
-        <button type="submit" hidden />
-      </form>
+      </FormGroup>
       <p className="note">En arrivant, la personne choisit simplement son nom dans la liste : tout est déjà réglé.</p>
     </Sheet>
   );
@@ -458,13 +453,9 @@ function RoomSheet({ room, count, joining, onClose }: { room: Room | null; count
         <button type="button" className="btn primary" onClick={submit}>{room ? 'Enregistrer' : joining ? 'Créer et rejoindre' : 'Créer'}</button>
       </>
     }>
-      <form className="group" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <div className="row">
-          <span className="grow">Nom</span>
-          <input className="field wide" autoFocus value={name} maxLength={NAME_MAX} placeholder={placeholder}
-            onChange={(e) => setName(e.target.value)} aria-label="Nom du groupe" />
-        </div>
-      </form>
+      <FormGroup onSubmit={submit}>
+        <NameRow value={name} onChange={setName} placeholder={placeholder} autoFocus ariaLabel="Nom du groupe" />
+      </FormGroup>
       {!room && (
         <p className="note">
           {joining ? 'Vous y entrez directement. Les autres le rejoignent d’un double-clic.' : 'Tout le monde le rejoint d’un double-clic, ou y est glissé par la régie.'}

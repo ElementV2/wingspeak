@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { NAME_MAX, type AppState, type Person } from '../../shared/types.ts';
+import type { AppState, Person } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity, useSnap } from './api.ts';
 import { Avatar } from './Person.tsx';
 import { StripFields, buildStripIndex, routeLabel, type StripIndex } from './strips.tsx';
-import { Icon, Sheet, byName } from './ui.tsx';
+import { FormGroup, Icon, NameRow, Sheet, byName } from './ui.tsx';
 
 /** Past this many people, the list gets a search field. */
 const SEARCH_FROM = 8;
@@ -117,18 +117,11 @@ function NewSelf({ strips, back, regieButton, onCreate, onClose }: {
         <button type="button" className="btn primary" disabled={!ready} onClick={submit}>C’est parti</button>
       </>
     }>
-      <form className="form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <div className="group">
-          <StripFields mic={mic} ear={ear} onMic={setMic} onEar={setEar} index={strips} lockTaken autoFocus
-            labels={['Mon micro', 'Mon écoute']} none={['Choisir…', 'Choisir…']} />
-          <div className="row">
-            <span className="grow">Nom <span className="hint">(facultatif)</span></span>
-            <input className="field wide" value={name} maxLength={NAME_MAX} placeholder={autoName || 'Ex. Cadreur 1'}
-              onChange={(e) => setName(e.target.value)} aria-label="Nom" />
-          </div>
-        </div>
-        <button type="submit" hidden />
-      </form>
+      <FormGroup onSubmit={submit}>
+        <StripFields mic={mic} ear={ear} onMic={setMic} onEar={setEar} index={strips} lockTaken autoFocus
+          labels={['Mon micro', 'Mon écoute']} none={['Choisir…', 'Choisir…']} />
+        <NameRow value={name} onChange={setName} placeholder={autoName || 'Ex. Cadreur 1'} optional />
+      </FormGroup>
       <p className="note">Le micro, c’est l’entrée de la console où il est branché ; l’écoute, le bus qui part dans votre casque.</p>
     </Sheet>
   );

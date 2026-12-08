@@ -653,6 +653,37 @@ export function Popover({ x, y, onClose, children, label }: { x: number; y: numb
   );
 }
 
+// ───────────── forms ─────────────
+
+/** A panel of settings rows that also submits with Enter: the form of every sheet. */
+export function FormGroup({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) {
+  return (
+    <form className="group" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+      {children}
+      <button type="submit" hidden />
+    </form>
+  );
+}
+
+/** The name row of a sheet (a person, a group): label on the left, the field in the right-hand column. */
+export function NameRow({ value, onChange, placeholder, label = 'Nom', optional, autoFocus, ariaLabel = 'Nom' }: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  label?: string;
+  optional?: boolean;
+  autoFocus?: boolean;
+  ariaLabel?: string;
+}) {
+  return (
+    <div className="row">
+      <span className="grow">{label}{optional && <> <span className="hint">(facultatif)</span></>}</span>
+      <input className="field wide" autoFocus={autoFocus} value={value} maxLength={NAME_MAX} placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)} aria-label={ariaLabel} />
+    </div>
+  );
+}
+
 // ───────────── text, notices, toasts ─────────────
 
 /**
