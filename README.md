@@ -55,6 +55,7 @@ Sans code régie, tout le monde est régie. Un code se définit dans **Options �
 bun install
 bun run dev        # serveur (port 8080) + interface Vite (http://localhost:5173)
                    # la fenêtre du lanceur : http://localhost:5173/?launcher=dev
+bun run demo -- --port=8080 --pin=CODE   # remplit un WingSpeak (simulateur) avec 3 groupes de démo
 bun test           # tests
 bun run typecheck
 bun run build      # dist\app\WingSpeak.exe et dist\installer\WingSpeak-Setup-x.y.z.exe (Inno Setup 6)

@@ -9,7 +9,8 @@
     "web": "vite --config src/web/vite.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "bun test",
-    "build": "bun scripts/build.ts"
+    "build": "bun scripts/build.ts",
+    "demo": "bun scripts/demo.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
