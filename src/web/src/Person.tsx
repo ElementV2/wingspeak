@@ -97,10 +97,16 @@ export function PersonRow({ person, hears, strips, regie, me, canDrag, draggedBy
           </div>
         </div>
         <div className="tools" onPointerDown={(e) => e.stopPropagation()}>
-          {person.mic && (
+          {person.mic && (editable ? (
             <Mute icon="mic" on={person.micMuted} label={person.micMuted ? 'Rétablir le micro' : 'Couper le micro'}
-              disabled={!editable} onClick={() => update({ micMuted: !person.micMuted })} />
-          )}
+              onClick={() => update({ micMuted: !person.micMuted })} />
+          ) : (
+            // Someone else's mic: its state, not a button one cannot press.
+            <span className={`mic-state${person.micMuted ? ' off' : ''}`} role="img" aria-label={person.micMuted ? 'Micro coupé' : 'Micro ouvert'}
+              title={person.micMuted ? 'Micro coupé' : 'Micro ouvert'}>
+              <Icon name={person.micMuted ? 'micOff' : 'mic'} size={15} stroke={2} />
+            </span>
+          ))}
           {editable && (
             <button type="button" className="iconbtn" aria-label="Réglages" aria-expanded={open} title="Réglages" onClick={() => setOpen(!open)}>
               <Icon name="chevron" size={14} style={{ transform: open ? 'rotate(90deg)' : undefined, transition: 'transform .2s' }} />

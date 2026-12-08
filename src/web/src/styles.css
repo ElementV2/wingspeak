@@ -806,7 +806,28 @@ button.row.link:hover { background: var(--hover); }
 .sheet-body > .message.tertiary { color: var(--tertiary); }
 .section > .note { margin-top: 0; }
 .select.boxed.nic { width: 220px; }
-.room.joinable > .section-title { border-radius: 6px; transition: background 0.12s; }
-.room.joinable > .section-title:hover { background: var(--hover); }
+/* Group header: name and count on the left, the action and the menu on the right, the menu in
+   line with the last control of the rows below (row padding 12 + panel border 1). */
+.room-head { min-height: 26px; padding-right: 13px; }
+.room-head .room-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.room-head .count { flex: none; }
+.room-head .btn.small, .here-tag { height: 24px; flex: none; }
+.here-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.room.joinable:hover .group { border-color: var(--field-border); }
 .room.here .group { border-color: color-mix(in srgb, var(--accent) 45%, var(--group-border)); }
-.room .section-title .btn.small { height: 22px; }
+.room.lobby.joinable:hover .group { border-color: var(--secondary); }
+
+/* State of someone else's mic (no button): same footprint as the mute button. */
+.mic-state { width: 30px; height: 24px; display: grid; place-items: center; flex: none; color: var(--tertiary); }
+.mic-state.off { color: var(--red); }
+.section-head .section-title { font-size: 15px; }

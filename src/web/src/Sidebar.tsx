@@ -60,11 +60,12 @@ function StripItem({ strip, owner }: { strip: Strip; owner?: string }) {
       aria-label={`${strip.label} ${strip.name}`} aria-roledescription="voie déplaçable">
       <span className="bar" style={strip.color ? { background: strip.color } : undefined} />
       <span className="label tnum">{strip.label}</span>
-      <span className="name">{strip.name || <span className="tertiary">Sans nom</span>}</span>
+      {/* A strip without a name shows who uses it instead of "Sans nom". */}
+      <span className="name">{strip.name || owner || <span className="tertiary">Sans nom</span>}</span>
       {owner ? (
         <span className="owner" title={`Attribuée à ${owner}`}>
           <Icon name="person" size={11} />
-          {strip.name.toLowerCase().includes(owner.toLowerCase()) ? '' : owner}
+          {!strip.name || strip.name.toLowerCase().includes(owner.toLowerCase()) ? '' : owner}
         </span>
       ) : (output || strip.stereo) && (
         <span className="pill small">{strip.stereo ? 'Stéréo' : 'Mono'}</span>

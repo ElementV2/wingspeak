@@ -417,11 +417,12 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
     <section className={`room section${room ? '' : ' lobby'}${over ? ' over' : ''}${here ? ' here' : ''}${canJoin ? ' joinable' : ''}`}
       aria-label={room ? room.name : 'Hors groupe'} onDoubleClick={onDoubleClick}
       title={canJoin ? (room ? 'Double-cliquez pour rejoindre ce groupe' : 'Double-cliquez pour sortir de votre groupe') : undefined}>
-      <div className="section-title">
-        {room ? <span className="swatch" style={{ background: PALETTE[room.color % PALETTE.length] }} /> : <Icon name="person" size={13} style={{ color: 'var(--tertiary)' }} />}
-        <span className="grow">{room ? room.name : 'Hors groupe'}</span>
+      <div className="section-title room-head">
+        {room ? <span className="swatch" style={{ background: PALETTE[room.color % PALETTE.length] }} /> : <Icon name="person" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />}
+        <span className="room-name">{room ? room.name : 'Hors groupe'}</span>
         <span className="count tnum">{members.length}{muted ? ` · ${muted} coupé${muted > 1 ? 's' : ''}` : ''}</span>
-        {room && here && <span className="pill small accent">Vous êtes ici</span>}
+        <span className="grow" />
+        {room && here && <span className="here-tag"><Icon name="ear" size={12} /> Vous êtes ici</span>}
         {canJoin && (
           <button type="button" className="btn small" onClick={join}>{room ? 'Rejoindre' : 'Sortir du groupe'}</button>
         )}
