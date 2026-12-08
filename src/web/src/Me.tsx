@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { LISTEN_MUTE_DB, MIN_DB, type AppState, type Person } from '../../shared/types.ts';
 import { movePerson, patchIdentity, updatePerson } from './api.ts';
 import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
-import { EarVolumeRow, SelfMonitorRow } from './Controls.tsx';
+import { EarVolumeRow, LevelSlider, SelfMonitorRow } from './Controls.tsx';
 import { Avatar } from './Person.tsx';
 import { stripOptions, type StripIndex } from './strips.ts';
-import { DbSlider, Icon, Popover, Select, Sheet, fmtDb } from './ui.tsx';
+import { Icon, Popover, Select, Sheet } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
 // two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
@@ -142,8 +142,7 @@ function VolumePopover({ person, sub, label, on, db, onVolume, action, x, y, onC
       </div>
       <div className="uv-row">
         <Icon name="ear" size={15} />
-        <DbSlider label={label} value={on ? db : MIN_DB} onChange={onVolume} />
-        <span className="value">{on ? fmtDb(db) : 'Coupé'}</span>
+        <LevelSlider label={label} level={{ value: db, on, onChange: onVolume }} />
       </div>
       <hr />
       <button type="button" className={on ? 'danger' : ''} onClick={action.onToggle}>

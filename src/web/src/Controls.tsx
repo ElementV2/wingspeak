@@ -1,29 +1,46 @@
 import type { ReactNode } from 'react';
-import type { Person, Strip } from '../../shared/types.ts';
+import { MIN_DB, type Person, type Strip } from '../../shared/types.ts';
 import { updatePerson } from './api.ts';
-import { setEarVolume, setSelfMonitor, toggleEar } from './audio.ts';
+import { setEarMuted, setEarVolume, setSelfMonitor, toggleEar } from './audio.ts';
 import { DbSlider, Mute, Toggle, fmtDb } from './ui.tsx';
 
 // The sound controls, drawn once and used wherever they appear (a participant's Réglages, the
 // régie's settings of a person). Every line has the same columns, so they all line up:
 //   label · slider · value · end slot (a switch or a mute, same width)
 
+export interface Level {
+  value: number | null | undefined;
+  onChange: (db: number, final: boolean) => void;
+  /** Can be cut: cut, the slider sits at −∞ and reads « Coupé »; moving it turns it back on (onChange does). */
+  on?: boolean;
+  disabled?: boolean;
+}
+
+/**
+ * A level: slider and value, the same everywhere (a right click, Réglages, the régie).
+ * One rule for « cut »: slider at the bottom, « Coupé », and moving the slider turns it back on.
+ */
+export function LevelSlider({ label, level }: { label: string; level: Level }) {
+  const cut = level.on === false;
+  return (
+    <>
+      <DbSlider label={label} value={cut ? MIN_DB : level.value} disabled={level.disabled} onChange={level.onChange} />
+      <span className="value">{cut ? 'Coupé' : fmtDb(level.value)}</span>
+    </>
+  );
+}
+
 function CtlRow({ label, title, level, end }: {
   label: string;
   title?: string;
-  /** Slider and value; without, the label takes the room (a switch line). */
-  level?: { value: number | null | undefined; text: string; disabled?: boolean; onChange: (db: number, final: boolean) => void };
+  /** Without a level, the label takes the room (a switch line). */
+  level?: Level;
   end?: ReactNode;
 }) {
   return (
     <div className="ctl">
       <span className={`ctl-label${level ? '' : ' grow'}`} title={title}>{label}</span>
-      {level && (
-        <>
-          <DbSlider label={label} value={level.value} disabled={level.disabled} onChange={level.onChange} />
-          <span className="value">{level.text}</span>
-        </>
-      )}
+      {level && <LevelSlider label={label} level={level} />}
       <span className="ctl-end">{end}</span>
     </div>
   );
@@ -34,7 +51,7 @@ export function SelfMonitorRow({ person, label = 'M’entendre' }: { person: Per
   const level = person.selfDb ?? person.micDb;
   return (
     <CtlRow label={label}
-      level={{ value: level, text: person.hearSelf ? fmtDb(level) : 'Coupé', disabled: !person.mic || !person.hearSelf, onChange: (selfDb) => setSelfMonitor(person, { selfDb }) }}
+      level={{ value: level, on: person.hearSelf, disabled: !person.mic || !person.ear, onChange: (selfDb) => setSelfMonitor(person, { selfDb, hearSelf: true }) }}
       end={<Toggle label={label} on={person.hearSelf} disabled={!person.mic || !person.ear} onChange={(hearSelf) => setSelfMonitor(person, { hearSelf })} />} />
   );
 }
@@ -43,7 +60,14 @@ export function SelfMonitorRow({ person, label = 'M’entendre' }: { person: Per
 export function EarVolumeRow({ ear, online, label = 'Volume du casque' }: { ear: Strip | undefined; online: boolean; label?: string }) {
   return (
     <CtlRow label={label}
-      level={{ value: ear?.faderDb, text: fmtDb(ear?.faderDb), disabled: !ear || !online || ear.faderDb === null, onChange: (db) => ear && setEarVolume(ear, db) }}
+      level={{
+        value: ear?.faderDb, on: !ear?.muted, disabled: !ear || !online || ear.faderDb === null,
+        onChange: (db) => {
+          if (!ear) return;
+          if (ear.muted) setEarMuted(ear, false); // the deafen rules give the mic back as it was
+          setEarVolume(ear, db);
+        },
+      }}
       end={<Mute on={!!ear?.muted} label={ear?.muted ? 'Rétablir l’écoute' : 'Couper l’écoute'} disabled={!ear || !online} onClick={() => ear && toggleEar(ear)} />} />
   );
 }
@@ -52,13 +76,13 @@ export function EarVolumeRow({ ear, online, label = 'Volume du casque' }: { ear:
 export function MicLevelRow({ person }: { person: Person }) {
   return (
     <CtlRow label="Niveau du micro" title="Le niveau de ce micro dans les écoutes des autres"
-      level={{ value: person.micDb, text: fmtDb(person.micDb), onChange: (micDb) => updatePerson(person.id, { micDb }) }} />
+      level={{ value: person.micDb, onChange: (micDb) => updatePerson(person.id, { micDb }) }} />
   );
 }
 
 /** A level setting (a default, a mic level…), in the same columns as the sound controls. */
 export function LevelRow({ label, value, onChange }: { label: string; value: number; onChange: (db: number, final: boolean) => void }) {
-  return <CtlRow label={label} level={{ value, text: fmtDb(value), onChange }} />;
+  return <CtlRow label={label} level={{ value, onChange }} />;
 }
 
 /** A setting that is on or off, its switch in the same column as the others. */
