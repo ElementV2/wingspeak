@@ -29,7 +29,8 @@ export class WingDriver extends OscDriver {
 
   constructor(host: DriverHost, opts: DriverOptions) {
     super(host, 'wing', opts, {
-      name: 'WING', port: 2223, ping: '/?', identify: (m) => parseWingId(strArg(m.args) ?? ''),
+      // The WING answers /? on /* (the address of its other replies too: "OK", errors), /? accepted as well.
+      name: 'WING', port: 2223, ping: '/?', answers: ['/*', '/?'], identify: (m) => parseWingId(strArg(m.args) ?? ''),
       burst: 64, gapMs: 1, readyAfterMs: 4000,
     });
     const make = (kind: StripKind): Strip[] =>
@@ -85,6 +86,7 @@ export class WingDriver extends OscDriver {
 
   protected handle(m: OscMessage) {
     const a = m.address;
+    if (a === '/?') return;
     if (a === '/*' || a.endsWith('*')) {
       const msg = strArg(m.args);
       if (msg && msg !== 'OK') this.host.log('error', `WING : ${a} ${msg}`);
@@ -115,7 +117,7 @@ export class WingDriver extends OscDriver {
       const st = r[1] === 'ch' || r[1] === 'aux' ? this.source(id) : this.mix(id);
       switch (r[3]) {
         case 'name': this.patchStrip(st, { name: strArg(m.args) ?? '' }); break;
-        case 'col': { const n = argNum(m.args); this.patchStrip(st, { color: n ? WING_COLORS[Math.round(n)] ?? null : null }); break; }
+        case 'col': { const n = colourNumber(m.args); if (n !== undefined) this.patchStrip(st, { color: WING_COLORS[n] ?? null }); break; }
         case 'mute': { const n = argNum(m.args); if (n !== undefined) this.patchStrip(st, { muted: n >= 0.5 }); break; }
         case 'busmono': { const n = argNum(m.args); if (n !== undefined) this.patchStrip(st, { stereo: n < 0.5 }); break; }
         case 'fdr': { const n = argNum(m.args); if (n !== undefined) this.patchStrip(st, { faderDb: n }); break; }
@@ -150,6 +152,19 @@ export class WingDriver extends OscDriver {
   prepareSend(src: Strip, mix: Strip) {
     this.write(`${this.sendPath(src, mix)}/mode`, [s('PRE')]);
   }
+}
+
+/**
+ * A strip colour as the console shows it, 1..12. A Get answers its text first ("3"); the int (in a
+ * Get's last argument or an event's only one) counts from 0 — probed on a WING Compact, FW 3.1.1.
+ */
+function colourNumber(args: OscArg[]): number | undefined {
+  if (args.length > 1) {
+    const text = strArg(args, 0);
+    if (text !== undefined) return parseNumber(text);
+  }
+  const n = numArg(args, args.length - 1);
+  return n === undefined ? undefined : Math.round(n) + 1;
 }
 
 /** A send's mix as named under /ch/N/send: "3" is bus 3, "MX2" matrix 2. */

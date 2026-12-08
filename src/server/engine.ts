@@ -184,7 +184,7 @@ export class Engine implements DriverHost {
       const owned = this.managed.has(key) && !w.on && !this.isAssigned(w);
       const cur = d.getSend(src, mix);
       const need = w.on
-        ? cur.on !== true || cur.db === undefined || Math.abs(cur.db - w.db) > 0.5
+        ? cur.on !== true || cur.db === undefined || !d.sameLevel(cur.db, w.db)
         : cur.on !== false;
       if (need) {
         d.setSend(src, mix, w.on, w.db);

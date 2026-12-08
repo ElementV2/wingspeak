@@ -59,7 +59,7 @@ function start(d: Driver) {
 
 test('WING: identity, names, mono/stereo, node dumps and writes', async () => {
   const fake = await fakeConsole((a, args) => {
-    if (a === '/?') return ['/?', [s('WING,127.0.0.1,Studio,wing-compact,S123,3.0.6')]];
+    if (a === '/?') return ['/*', [s('WING,127.0.0.1,Studio,wing-compact,S123,3.0.6')]]; // the WING answers on /*
     let r = /^\/(ch|aux)\/(\d+)\/send$/.exec(a);
     if (r && args[0]?.value === '*') {
       const parts: string[] = [];
@@ -76,7 +76,7 @@ test('WING: identity, names, mono/stereo, node dumps and writes', async () => {
     const [, kind, n, leaf] = r;
     switch (leaf) {
       case 'name': return [a, [s(kind === 'ch' && n === '1' ? 'Réal' : '')]];
-      case 'col': return [a, [s('3'), f(0.25), i(3)]];
+      case 'col': return [a, [s('3'), f(0.25), i(2)]]; // the int counts from 0, the text from 1
       case 'mute': return [a, [s('0'), f(0), i(0)]];
       case 'busmono': return [a, [s(n === '2' ? '1' : '0'), f(n === '2' ? 1 : 0), i(n === '2' ? 1 : 0)]];
       case 'fdr': return [a, [s('-3.0'), f(0.675), f(-3)]];
@@ -115,6 +115,13 @@ test('WING: identity, names, mono/stereo, node dumps and writes', async () => {
   // An event from the desk (subscription format: a single typed value)
   fake.push('/ch/2/send/1/on', [i(1)]);
   await until(() => d.getSend(d.source('ch:2')!, d.mix('bus:1')!).on === true);
+  // A colour event is the int alone, counted from 0: 0 is the first colour, not "no colour".
+  fake.push('/ch/2/col', [i(0)]);
+  await until(() => d.source('ch:2')!.color === WING_COLORS[1]);
+  // Another client's OK on /* is not taken for the identity.
+  fake.push('/*', [s('OK')]);
+  await wait(50);
+  expect(d.info.model).toBe('WING Compact');
 });
 
 test('X32: identity, linked pairs, level law, writes and /xremote pushes', async () => {

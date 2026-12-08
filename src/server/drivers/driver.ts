@@ -61,6 +61,14 @@ export abstract class Driver {
   /** Sets the send tap to pre-fader, so the app's levels do not depend on the main faders. */
   abstract prepareSend(src: Strip, mix: Strip): void;
 
+  /**
+   * Two levels the console cannot tell apart (what it reads back after a write may be rounded to
+   * its own resolution): within half a dB, unless the console's law says otherwise.
+   */
+  sameLevel(a: number, b: number): boolean {
+    return Math.abs(a - b) <= 0.5;
+  }
+
   source(id: string): Strip | undefined {
     return findStrip(this.topology.sources, id);
   }

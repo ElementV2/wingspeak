@@ -1,12 +1,12 @@
 import dgram from 'node:dgram';
 import type { NetInterface, ScanResult } from '../shared/types.ts';
-import { decode, encode } from './osc.ts';
+import { decode, encode, strArg } from './osc.ts';
 import { broadcastOf, listInterfaces } from './network.ts';
 import { parseWingId, parseXinfo } from './drivers/identity.ts';
 
 /**
  * Looks for consoles on the local networks for `ms` milliseconds:
- * WING answers "WING?" on UDP 2222, X32/M32 answer the OSC "/xinfo" on UDP 10023.
+ * WING answers "WING?" on UDP 2222 and the OSC "/?" on 2223, X32/M32 answer the OSC "/xinfo" on UDP 10023.
  */
 export function scanConsoles(ms = 1500, nic?: NetInterface): Promise<ScanResult[]> {
   return new Promise((resolve) => {
@@ -16,12 +16,14 @@ export function scanConsoles(ms = 1500, nic?: NetInterface): Promise<ScanResult[
       /* an interface refusing broadcast is not fatal */
     });
     sock.on('message', (data, rinfo) => {
-      const wing = parseWingId(data.toString('latin1'));
+      // A WING answers "WING?" on 2222 in plain text, and an OSC /? on 2223 on /* (as Companion asks it).
+      const m = decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+      const wing = parseWingId(data.toString('latin1'))
+        ?? (m && (m.address === '/*' || m.address === '/?') ? parseWingId(strArg(m.args) ?? '') : null);
       if (wing) {
         found.set(rinfo.address, { kind: 'wing', ...wing, ip: wing.ip || rinfo.address });
         return;
       }
-      const m = decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
       if (m?.address === '/xinfo') {
         const x = parseXinfo(m.args);
         found.set(rinfo.address, { kind: 'x32', ...x, ip: x.ip || rinfo.address });
@@ -30,11 +32,13 @@ export function scanConsoles(ms = 1500, nic?: NetInterface): Promise<ScanResult[
     sock.bind(0, nic?.address, () => {
       sock.setBroadcast(true);
       const wing = Buffer.from('WING?');
+      const wingOscQuery = encode('/?');
       const xinfo = encode('/xinfo');
       // The chosen card's network, or every card's, plus the global broadcast.
       const targets = new Set(['255.255.255.255', ...(nic ? [nic] : listInterfaces()).map(broadcastOf)]);
       for (const addr of targets) {
         sock.send(wing, 2222, addr);
+        sock.send(wingOscQuery, 2223, addr);
         sock.send(xinfo, 10023, addr);
       }
     });

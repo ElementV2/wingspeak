@@ -52,7 +52,7 @@ export class X32Driver extends OscDriver {
 
   constructor(host: DriverHost, opts: DriverOptions) {
     super(host, 'x32', opts, {
-      name: 'X32/M32', port: 10023, ping: '/xinfo', identify: (m) => parseXinfo(m.args),
+      name: 'X32/M32', port: 10023, ping: '/xinfo', answers: ['/xinfo'], identify: (m) => parseXinfo(m.args),
       burst: 8, gapMs: 5, readyAfterMs: 6000,
     });
     this.rebuild();
@@ -232,6 +232,14 @@ export class X32Driver extends OscDriver {
       this.physOf(physId('bus', m)).fader = x32ToDb(level); // as the console will report it
     }
     this.queueRebuild();
+  }
+
+  /**
+   * A send level has 161 positions on the X32 (its faders 1024): two levels in the same position, or
+   * the next one, are the same to the console, and a rounded read-back is not a change at the desk.
+   */
+  sameLevel(a: number, b: number): boolean {
+    return Math.abs(dbToX32(a) - dbToX32(b)) <= 1 / 160 + 1e-6;
   }
 
   /** A channel pair was unlinked at the desk: the second channel's sends the app had switched on go off. */

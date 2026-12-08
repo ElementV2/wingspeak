@@ -8,9 +8,11 @@ export interface OscDialect {
   /** Name in the journal. */
   name: string;
   port: number;
-  /** Address the console answers with its identity: the ping, and the round-trip time. */
+  /** The ping: asks the console who it is (and measures the round trip). */
   ping: string;
-  /** Reads the identity out of the ping's answer. */
+  /** Addresses its answer may come back on (a WING answers /? on /*). */
+  answers: readonly string[];
+  /** Reads the identity out of an answer; null when the message on that address is something else. */
   identify: (m: OscMessage) => ConsoleIdentity | null;
   /** Messages per burst and pause between bursts (the X32 drops packets when flooded). */
   burst: number;
@@ -118,17 +120,14 @@ export abstract class OscDriver extends Driver {
       this.link?.clearReads();
       this.refresh();
     }
-    if (m.address === this.dialect.ping) {
-      if (this.pingSent) {
-        const rtt = now - this.pingSent;
-        if (this.info.rttMs === null || Math.abs(rtt - this.info.rttMs) >= RTT_STEP_MS) this.setInfo({ rttMs: rtt });
-        this.pingSent = 0;
-      }
-      const id = this.dialect.identify(m);
-      if (id) this.setInfo({ ...id, ip: id.ip || this.opts.ip });
-      return;
+    const id = this.dialect.answers.includes(m.address) ? this.dialect.identify(m) : null;
+    if (!id) return this.handle(m);
+    if (this.pingSent) {
+      const rtt = now - this.pingSent;
+      if (this.info.rttMs === null || Math.abs(rtt - this.info.rttMs) >= RTT_STEP_MS) this.setInfo({ rttMs: rtt });
+      this.pingSent = 0;
     }
-    this.handle(m);
+    this.setInfo({ ...id, ip: id.ip || this.opts.ip });
   }
 
   private clearReady() {
@@ -159,7 +158,7 @@ export abstract class OscDriver extends Driver {
     const key = sendKey(src, mix);
     const prev = this.sends.get(key) ?? {};
     const changedOn = patch.on !== undefined && prev.on !== patch.on;
-    const changedDb = patch.db !== undefined && (prev.db === undefined || Math.abs(prev.db - patch.db) > 0.05);
+    const changedDb = patch.db !== undefined && (prev.db === undefined || !this.sameLevel(prev.db, patch.db));
     if (!changedOn && !changedDb) return;
     const next = { ...prev, ...patch };
     this.sends.set(key, next);
