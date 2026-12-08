@@ -14,6 +14,23 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
   const ear = me.ear ? strips.mixes.get(me.ear) : undefined;
   const update = (patch: Partial<Person>) => send({ t: 'person.update', id: me.id, patch });
   const deaf = !!ear?.muted;
+  // As on Discord: the headphones button also mutes the mic, and gives it back as it was.
+  const memo = `wingspeak.micBeforeDeaf.${me.id}`;
+  const deafen = () => {
+    if (!ear) return;
+    localStorage.setItem(memo, me.micMuted ? '1' : '0');
+    send({ t: 'mix.mute', id: ear.id, muted: true });
+    if (!me.micMuted) update({ micMuted: true });
+  };
+  const undeafen = (micMuted?: boolean) => {
+    if (!ear) return;
+    send({ t: 'mix.mute', id: ear.id, muted: false });
+    const restore = micMuted ?? localStorage.getItem(memo) === '1';
+    localStorage.removeItem(memo);
+    if (me.micMuted !== restore) update({ micMuted: restore });
+  };
+  // Opening the mic while deafened brings the headphones back too.
+  const toggleMic = () => (deaf && me.micMuted ? undeafen(false) : update({ micMuted: !me.micMuted }));
   return (
     <div className="group me-bar">
       <Avatar person={me} size={40} />
@@ -32,12 +49,12 @@ export function MeBar({ me, state, strips, online }: { me: Person; state: AppSta
       <div className="actions">
         <button type="button" className={`big-toggle${me.micMuted ? ' on' : ''}`} disabled={!me.mic}
           aria-pressed={me.micMuted} aria-label={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'}
-          title={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'} onClick={() => update({ micMuted: !me.micMuted })}>
+          title={me.micMuted ? 'Rétablir mon micro' : 'Couper mon micro'} onClick={toggleMic}>
           <Icon name={me.micMuted ? 'micOff' : 'mic'} size={20} stroke={2} />
         </button>
         <button type="button" className={`big-toggle${deaf ? ' on' : ''}`} disabled={!ear || !online}
-          aria-pressed={deaf} aria-label={deaf ? 'Rétablir mon écoute' : 'Couper mon écoute'}
-          title={deaf ? 'Rétablir mon écoute' : 'Couper mon écoute'} onClick={() => ear && send({ t: 'mix.mute', id: ear.id, muted: !deaf })}>
+          aria-pressed={deaf} aria-label={deaf ? 'Rétablir mon écoute et mon micro' : 'Couper mon écoute et mon micro'}
+          title={deaf ? 'Rétablir mon écoute et mon micro' : 'Couper mon écoute et mon micro'} onClick={() => (deaf ? undeafen() : deafen())}>
           <Icon name={deaf ? 'earOff' : 'ear'} size={20} stroke={2} />
         </button>
         <button type="button" className="big-toggle plain" aria-label="Réglages" title="Réglages" onClick={() => setSettings(true)}>
