@@ -107,3 +107,44 @@ test('Companion streams: a state only when it changed, and never skipped for a m
   b.close();
   engine.shutdown();
 });
+
+test('a button made for someone deleted reaches them again once created under that name', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
+  const engine = new Engine(store, { state() {}, console() {}, log() {}, scan() {}, toast() {} });
+  engine.handle({ t: 'person.create', name: 'Cadreur 1' }, regie);
+  const oldId = Object.keys(store.data.persons)[0]!;
+  engine.handle({ t: 'person.delete', id: oldId }, regie);
+  expect(call(engine, 'POST', `/api/companion/mute/${oldId}/on`).status).toBe(404); // nobody yet
+  expect((await call(engine, 'GET', '/api/companion/info').json()).formerNames).toEqual({ [oldId]: 'Cadreur 1' });
+
+  engine.handle({ t: 'person.create', name: 'cadreur 1' }, regie); // same name, any case
+  const newId = Object.keys(store.data.persons)[0]!;
+  expect(newId).not.toBe(oldId);
+  expect((await call(engine, 'POST', `/api/companion/mute/${oldId}/on`).json()).muted).toBe(true);
+  expect(store.data.persons[newId]!.micMuted).toBe(true);
+  // Kept through a restart (it is in the saved data).
+  store.flush();
+  expect(new Store(path.dirname(store.path)).data.formerNames).toEqual({ [oldId]: 'Cadreur 1' });
+  engine.shutdown();
+});
+
+test('two people with the same name: by id each one alone, by name nobody is guessed', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
+  const engine = new Engine(store, { state() {}, console() {}, log() {}, scan() {}, toast() {} });
+  engine.handle({ t: 'person.create', name: 'Cadreur 1' }, regie);
+  const oldId = Object.keys(store.data.persons)[0]!;
+  engine.handle({ t: 'person.delete', id: oldId }, regie);
+  engine.handle({ t: 'person.create', name: 'Cadreur 1' }, regie);
+  engine.handle({ t: 'person.create', name: 'Cadreur 1' }, regie);
+  const [a, b] = Object.keys(store.data.persons);
+  const muted = () => [store.data.persons[a!]!.micMuted, store.data.persons[b!]!.micMuted];
+
+  // Each button aims at one id: one person only.
+  await call(engine, 'POST', `/api/companion/mute/${a}/on`);
+  expect(muted()).toEqual([true, false]);
+  // The old id or the bare name could be either of them: refused, nobody touched.
+  expect(call(engine, 'POST', `/api/companion/mute/${oldId}/off`).status).toBe(404);
+  expect(call(engine, 'POST', '/api/companion/mute/Cadreur 1/off').status).toBe(404);
+  expect(muted()).toEqual([true, false]);
+  engine.shutdown();
+});

@@ -17,6 +17,11 @@ const POST_TIMEOUT_MS = 3000
 /** WingSpeak pings every 5 s: past this without anything, the link is dead. */
 const SILENCE_MS = 15000
 const NO_ROOM = 'none'
+/**
+ * Every ready-made button: one text size, whatever the text (an automatic size jumps when "MIC"
+ * becomes "SOURDINE"), and no top bar (decoration: none).
+ */
+const TEXT_SIZE = 14
 
 const C = {
 	black: combineRgb(0, 0, 0),
@@ -56,8 +61,8 @@ const ROLES = [
 ]
 
 class WingSpeakInstance extends InstanceBase {
-	/** @type {{ persons: { id: string, name: string, room: string | null, muted: boolean, deaf: boolean, broadcast: boolean, hasMic: boolean, hasEar: boolean }[], rooms: { id: string, name: string }[] }} */
-	info = { persons: [], rooms: [] }
+	/** @type {{ persons: { id: string, name: string, room: string | null, muted: boolean, deaf: boolean, broadcast: boolean, hasMic: boolean, hasEar: boolean }[], rooms: { id: string, name: string }[], formerNames?: Record<string, string> }} */
+	info = { persons: [], rooms: [], formerNames: {} }
 	connected = false
 	listSignature = ''
 	abort = null
@@ -215,8 +220,19 @@ class WingSpeakInstance extends InstanceBase {
 	target(options) {
 		const byId = this.info.persons.find((p) => p.id === options.person)
 		if (byId) return byId
-		const name = norm(options.name)
-		return name ? this.info.persons.find((p) => norm(p.name) === name) : undefined
+		// The name WingSpeak remembers for that id (works for buttons of any version), else the button's;
+		// only when one person has it: between two people with the same name, nothing is guessed.
+		for (const n of [this.info.formerNames?.[options.person], options.name]) {
+			const same = this.named(n)
+			if (same.length === 1) return same[0]
+		}
+		return undefined
+	}
+
+	/** Everyone called that (accents and case aside). */
+	named(n) {
+		const name = norm(n)
+		return name ? this.info.persons.filter((x) => norm(x.name) === name) : []
 	}
 
 	/** Who to send to WingSpeak: the person found, else the id (WingSpeak says it is unknown). */
@@ -300,12 +316,21 @@ class WingSpeakInstance extends InstanceBase {
 		this.setPresetDefinitions(this.buildPresets(rooms))
 	}
 
-	/** Text and colours of a ready-made button, from the person it means. */
+	/** Text and colours of a ready-made button, from the person it means, at the one text size. */
 	look(options) {
+		const style = this.lookStyle(options)
+		return Object.keys(style).length ? { size: TEXT_SIZE, ...style } : style
+	}
+
+	lookStyle(options) {
 		if (!this.connected) return {} // the "offline" feedback greys it
 		const p = this.target(options)
-		const name = p?.name ?? (options.name || '?')
-		if (!p) return { text: `${name}\\nSUPPRIMÉ`, bgcolor: C.grey, color: C.dim }
+		const name = p?.name ?? (options.name || this.info.formerNames?.[options.person] || '?')
+		if (!p) {
+			// Gone, and its name now belongs to several people: the button cannot tell which one.
+			const twice = [this.info.formerNames?.[options.person], options.name].some((n) => this.named(n).length > 1)
+			return { text: `${name}\\n${twice ? 'DOUBLON' : 'SUPPRIMÉ'}`, bgcolor: C.grey, color: C.dim }
+		}
 		switch (options.role) {
 			case 'mic':
 				if (p.deaf) return { text: `${name}\\nSOURDINE`, bgcolor: C.orange, color: C.white }
@@ -338,7 +363,7 @@ class WingSpeakInstance extends InstanceBase {
 			type: 'button',
 			category,
 			name,
-			style: { text, size: 'auto', color: C.white, bgcolor: C.black },
+			style: { text, size: TEXT_SIZE, color: C.white, bgcolor: C.black, show_topbar: false },
 			steps: [{ down: actionId ? [{ actionId, options: { ...options, person: p.id, name: p.name } }] : [], up: [] }],
 			feedbacks: [{ feedbackId: 'look', options: { person: p.id, name: p.name, role, room } }, offline],
 		})

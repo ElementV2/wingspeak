@@ -37,6 +37,8 @@ export interface EngineEvents {
   toast(kind: 'info' | 'error', text: string, to?: Actor): void;
 }
 
+/** Deleted people whose name is remembered for the Stream Deck (oldest forgotten first). */
+const FORMER_NAMES_KEPT = 300;
 const uid = () => crypto.randomUUID().replace(/-/g, '').slice(0, 10);
 
 /** Names of people, groups and configurations: trimmed, at most NAME_MAX characters, never empty. */
@@ -383,7 +385,10 @@ export class Engine implements DriverHost {
       }
       case 'person.delete': {
         this.requireRegie(a);
-        this.person(msg.id);
+        const gone = this.person(msg.id);
+        // Remembered, so that buttons made for them find them again if they come back under that name.
+        const former = { ...(this.data.formerNames ?? {}), [msg.id]: gone.name };
+        this.data.formerNames = Object.fromEntries(Object.entries(former).slice(-FORMER_NAMES_KEPT));
         this.detach(msg.id);
         delete this.data.persons[msg.id];
         for (const other of Object.values(this.data.persons)) if (other.listen) delete other.listen[msg.id];

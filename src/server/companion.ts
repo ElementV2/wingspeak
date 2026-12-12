@@ -41,11 +41,14 @@ export interface CompanionInfo {
     hasMic: boolean; hasEar: boolean;
   }[];
   rooms: { id: string; name: string }[];
+  /** Old ids of deleted people and their name: a button made for one finds them again under that name. */
+  formerNames: Record<string, string>;
 }
 
 export function companionInfo(engine: Engine): CompanionInfo {
   const { persons, rooms, lobby } = engine.data;
-  const out: CompanionInfo = { persons: [], rooms: rooms.map(({ id, name }) => ({ id, name })) };
+  const formerNames = Object.fromEntries(Object.entries(engine.data.formerNames ?? {}).filter(([id]) => !persons[id]));
+  const out: CompanionInfo = { persons: [], rooms: rooms.map(({ id, name }) => ({ id, name })), formerNames };
   // In the app's order: groups first, then the people in no group.
   const add = (id: string, room: string | null) => {
     const p = persons[id];
@@ -127,7 +130,14 @@ export function companionRequest(engine: Engine, req: Request, url: URL): Respon
   if (req.method !== 'POST') return fail(405, 'POST attendu');
 
   const persons = Object.values(engine.data.persons);
-  const person = who ? engine.data.persons[who] ?? persons.find((p) => norm(p.name) === norm(who)) : undefined;
+  // A name only counts when one person has it: two people called the same are never guessed between.
+  const byName = (name: string) => {
+    const same = persons.filter((p) => norm(p.name) === norm(name));
+    return same.length === 1 ? same[0] : undefined;
+  };
+  // By id (always unique); by the name of someone deleted under that id (created again since); by name.
+  const former = who ? engine.data.formerNames?.[who] : undefined;
+  const person = who ? engine.data.persons[who] ?? (former ? byName(former) : undefined) ?? byName(who) : undefined;
   if (!person) return fail(404, `Personne introuvable : ${who ?? ''}`);
   const regie = { role: 'regie' as const, personId: null };
 

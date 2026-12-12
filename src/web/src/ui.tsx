@@ -313,12 +313,17 @@ const layers: object[] = [];
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
 
-/** Focus goes back where it was when the layer opened (the button that opened it). */
-function useFocusReturn() {
+/**
+ * Focus goes back where it was when the layer opened (the button that opened it), unless what the
+ * layer did already put it somewhere else ("Renommer…" opens a field: the field keeps it).
+ */
+function useFocusReturn(layer: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     return () => {
-      if (before?.isConnected) before.focus();
+      const now = document.activeElement;
+      const stillHere = !now || now === document.body || !!layer.current?.contains(now);
+      if (stillHere && before?.isConnected) before.focus();
     };
   }, []);
 }
@@ -380,7 +385,7 @@ export function Sheet({ title, children, footer, onClose, narrow, medium, head, 
   const sheet = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useDismiss(onClose);
-  useFocusReturn();
+  useFocusReturn(sheet);
   // Focus starts inside (on a field that asked for it, else on the sheet itself).
   useEffect(() => {
     if (!sheet.current?.contains(document.activeElement)) sheet.current?.focus();
@@ -452,7 +457,7 @@ function Floating({ at, place, onClose, className, role, label, focus, children 
     if (placed) ref.current?.querySelector<HTMLElement>(focus)?.focus();
   }, [placed]);
   useDismiss(onClose, ref);
-  useFocusReturn();
+  useFocusReturn(ref);
   // What it is attached to moved away: the panel goes rather than float detached.
   const close = useLatest(onClose);
   useEffect(() => {

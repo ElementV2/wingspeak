@@ -24,4 +24,5 @@ Les listes de personnes et de groupes se mettent à jour toutes seules quand ils
 **Renommer, supprimer, recréer**
 - Les boutons visent une personne, pas un nom : la renommer dans WingSpeak garde ses boutons, et leur texte suit le nouveau nom.
 - Personne supprimée : ses boutons passent en gris, « SUPPRIMÉ », et un appui ne fait rien.
-- Recréée sous le même nom : les boutons la retrouvent tout seuls (chaque bouton garde aussi le nom, en secours).
+- Recréée sous le même nom : les boutons la retrouvent tout seuls, même ceux posés avec une ancienne version du module (WingSpeak se souvient du nom des personnes supprimées).
+- Deux personnes avec le même nom : chaque bouton vise toujours l'une ou l'autre (jamais les deux). Si un bouton ne peut plus savoir laquelle, il reste en gris, « DOUBLON », et ne fait rien.

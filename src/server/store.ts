@@ -23,6 +23,11 @@ export interface Persisted extends Snapshot {
   settings: StoredSettings;
   presets: StoredPreset[];
   skippedVersion?: string | null;
+  /**
+   * The names of deleted people, by their old id: a Stream Deck button still aimed at that id reaches
+   * whoever is created again under that name (the most recent ones only).
+   */
+  formerNames?: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: StoredSettings = {
