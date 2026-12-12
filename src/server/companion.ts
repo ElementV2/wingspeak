@@ -62,7 +62,9 @@ export function companionInfo(engine: Engine): CompanionInfo {
 }
 
 // The module stays connected to /api/companion/events (Server-Sent Events): each change goes out at once.
-const streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
+// Each stream keeps the last state it was sent, so that it gets a state only when its own differs
+// (a module that just connected is never skipped because another one had that state already).
+const streams = new Map<ReadableStreamDefaultController<Uint8Array>, string>();
 const encoder = new TextEncoder();
 /** Under Bun's idle timeout, so that a quiet stream is not cut. */
 const PING_MS = 5000;
@@ -75,18 +77,20 @@ function push(c: ReadableStreamDefaultController<Uint8Array>, text: string) {
   }
 }
 
-let lastSent = '';
+const stateText = (engine: Engine) => `data: ${JSON.stringify(companionInfo(engine))}\n\n`;
 
 /**
- * The app or the console changed: every connected module gets the state, when it is different
- * (the console reports often: faders, names; a deafen is a bus muted on it).
+ * The app or the console changed: every connected module gets the state, when it is different from
+ * what that module has (the console reports often: faders, names; a deafen is a bus muted on it).
  */
 export function companionPush(engine: Engine) {
   if (!streams.size) return;
-  const text = `data: ${JSON.stringify(companionInfo(engine))}\n\n`;
-  if (text === lastSent) return;
-  lastSent = text;
-  for (const c of streams) push(c, text);
+  const text = stateText(engine);
+  for (const [c, last] of streams) {
+    if (last === text) continue;
+    streams.set(c, text);
+    push(c, text);
+  }
 }
 
 function events(engine: Engine): Response {
@@ -95,8 +99,9 @@ function events(engine: Engine): Response {
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
       ctl = c;
-      streams.add(c);
-      push(c, `data: ${JSON.stringify(companionInfo(engine))}\n\n`);
+      const text = stateText(engine);
+      streams.set(c, text);
+      push(c, text);
       timer = setInterval(() => (streams.has(c) ? push(c, ': ping\n\n') : clearInterval(timer)), PING_MS);
     },
     cancel() {

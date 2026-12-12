@@ -4,7 +4,11 @@
 
 import { InstanceBase, InstanceStatus, runEntrypoint, combineRgb } from '@companion-module/base'
 
-const RETRY_MS = 2000
+/** WingSpeak unreachable: tried again after 1 s, then 2, 4, 8… up to 15 s (never a stream of attempts). */
+const RETRY_MIN_MS = 1000
+const RETRY_MAX_MS = 15000
+/** A button press that gets no answer by then is given up (the next press goes through). */
+const POST_TIMEOUT_MS = 3000
 /** WingSpeak pings every 5 s: past this without anything, the link is dead. */
 const SILENCE_MS = 15000
 const NO_ROOM = 'none'
@@ -43,6 +47,7 @@ class WingSpeakInstance extends InstanceBase {
 	abort = null
 	retryTimer = null
 	silenceTimer = null
+	retryMs = RETRY_MIN_MS
 
 	async init(config) {
 		this.config = config
@@ -56,6 +61,7 @@ class WingSpeakInstance extends InstanceBase {
 
 	async configUpdated(config) {
 		this.config = config
+		this.retryMs = RETRY_MIN_MS
 		this.connect()
 	}
 
@@ -63,7 +69,7 @@ class WingSpeakInstance extends InstanceBase {
 		return [
 			{ type: 'static-text', id: 'info', width: 12, label: '', value: "L'adresse exacte est dans WingSpeak, onglet Companion." },
 			{ type: 'textinput', id: 'host', label: 'Adresse IP du PC WingSpeak', width: 8, default: '127.0.0.1' },
-			{ type: 'number', id: 'port', label: 'Port', width: 4, default: 8080, min: 1, max: 65535 },
+			{ type: 'number', id: 'port', label: 'Port', width: 4, default: 7300, min: 1, max: 65535 },
 			{ type: 'textinput', id: 'pin', label: 'Code régie (si défini)', width: 6, default: '' },
 		]
 	}
@@ -71,7 +77,7 @@ class WingSpeakInstance extends InstanceBase {
 	// ───────────── link ─────────────
 
 	base() {
-		return `http://${String(this.config.host || '').trim()}:${this.config.port || 8080}/api/companion`
+		return `http://${String(this.config.host || '').trim()}:${this.config.port || 7300}/api/companion`
 	}
 
 	query() {
@@ -106,7 +112,8 @@ class WingSpeakInstance extends InstanceBase {
 			if (this.abort !== abort) return // replaced or stopped on purpose
 			this.setConnected(false)
 			this.updateStatus(InstanceStatus.ConnectionFailure, e?.message || String(e))
-			this.retryTimer = setTimeout(() => this.connect(), RETRY_MS)
+			this.retryTimer = setTimeout(() => this.connect(), this.retryMs)
+			this.retryMs = Math.min(this.retryMs * 2, RETRY_MAX_MS)
 		})
 	}
 
@@ -121,6 +128,7 @@ class WingSpeakInstance extends InstanceBase {
 		if (!res.ok || !res.body) throw new Error(`WingSpeak répond ${res.status}`)
 		this.updateStatus(InstanceStatus.Ok)
 		this.setConnected(true)
+		this.retryMs = RETRY_MIN_MS
 		const watchdog = () => {
 			clearTimeout(this.silenceTimer)
 			this.silenceTimer = setTimeout(() => abort.abort(), SILENCE_MS)
@@ -148,7 +156,7 @@ class WingSpeakInstance extends InstanceBase {
 
 	async post(path) {
 		try {
-			const res = await fetch(`${this.base()}/${path}${this.query()}`, { method: 'POST' })
+			const res = await fetch(`${this.base()}/${path}${this.query()}`, { method: 'POST', signal: AbortSignal.timeout(POST_TIMEOUT_MS) })
 			if (!res.ok) {
 				const body = await res.json().catch(() => ({}))
 				this.log('warn', `WingSpeak : ${body.error || res.status}`)

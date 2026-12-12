@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Engine } from '../src/server/engine.ts';
 import { Store } from '../src/server/store.ts';
-import { companionRequest } from '../src/server/companion.ts';
+import { companionPush, companionRequest } from '../src/server/companion.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wingspeak-companion-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
@@ -55,5 +55,55 @@ test('Companion mutes, moves and reads back by name', async () => {
   store.data.settings.pin = '1234';
   expect(call(engine, 'GET', '/api/companion/state').status).toBe(401);
   expect(call(engine, 'GET', '/api/companion/state?pin=1234').status).toBe(200);
+  engine.shutdown();
+});
+
+/** Reads what a stream has received so far: the number of full states. */
+function reader(res: Response) {
+  const got = { states: 0, last: null as unknown };
+  const r = res.body!.getReader();
+  const dec = new TextDecoder();
+  (async () => {
+    for (;;) {
+      const { value, done } = await r.read();
+      if (done) return;
+      for (const m of dec.decode(value).matchAll(/^data: (.*)$/gm)) {
+        got.states++;
+        got.last = JSON.parse(m[1]!);
+      }
+    }
+  })().catch(() => {});
+  return { got, close: () => r.cancel() };
+}
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+test('Companion streams: a state only when it changed, and never skipped for a module that just came', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
+  const engine = new Engine(store, { state() {}, console() {}, log() {}, scan() {}, toast() {} });
+  engine.handle({ t: 'person.create', name: 'Réal' }, regie);
+  const muted = (g: { last: unknown }) => (g.last as { persons: { muted: boolean }[] }).persons[0]!.muted;
+
+  const a = reader(call(engine, 'GET', '/api/companion/events'));
+  await tick();
+  expect(a.got.states).toBe(1); // the state, once, on connecting
+  companionPush(engine);
+  companionPush(engine);
+  await tick();
+  expect(a.got.states).toBe(1); // nothing changed: nothing sent
+
+  // A mutes while B is away; B comes back; A unmutes: both must end up unmuted.
+  a.close();
+  await tick();
+  engine.handle({ t: 'person.update', id: Object.keys(store.data.persons)[0]!, patch: { micMuted: true } }, regie);
+  companionPush(engine); // nobody listening
+  const b = reader(call(engine, 'GET', '/api/companion/events'));
+  await tick();
+  expect(muted(b.got)).toBe(true);
+  engine.handle({ t: 'person.update', id: Object.keys(store.data.persons)[0]!, patch: { micMuted: false } }, regie);
+  companionPush(engine);
+  await tick();
+  expect(b.got.states).toBe(2);
+  expect(muted(b.got)).toBe(false);
+  b.close();
   engine.shutdown();
 });
