@@ -302,6 +302,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 
 /* Explanations: under a setting, in the sidebar's foot. */
 .hint { color: var(--secondary); font-size: 12px; line-height: 1.4; }
+/* Text to copy as is (the Companion commands). */
+.cmd { font: 12px/1.4 ui-monospace, Consolas, monospace; color: var(--secondary); word-break: break-all; user-select: text; -webkit-user-select: text; }
 
 /* Rows that open something (the launcher's): the highlight follows the panel's corners. */
 button.row { width: 100%; border: none; background: transparent; text-align: left; font: inherit; color: inherit; }

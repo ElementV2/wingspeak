@@ -1,0 +1,166 @@
+// A small HTTP API for Bitfocus Companion (Stream Deck): mute a mic, deafen (ear + mic, as on
+// Discord), talk to all, move someone to a group, and read the state back for the button feedback. People and groups are named as in the app.
+// Every change goes through Engine.handle, like a click in the interface: every screen follows.
+
+import type { Engine } from './engine.ts';
+import type { Person } from '../shared/types.ts';
+
+/** Accents, case and spaces around do not matter in a name typed in Companion. */
+const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+/** Words that mean "in no group" in a URL. */
+const NO_ROOM = new Set(['none', 'aucun', 'lobby', '-']);
+
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+const fail = (status: number, error: string) => json({ ok: false, error }, status);
+
+/** What Companion stores and reads with jsonpath: `$.Morgan.muted`, `$.Morgan.room`. */
+type NamedState = { muted: boolean; deaf: boolean; broadcast: boolean; room: string | null };
+export function companionState(engine: Engine): Record<string, NamedState> {
+  const { persons, rooms } = engine.data;
+  const roomOf = new Map<string, string>();
+  for (const r of rooms) for (const m of r.members) roomOf.set(m, r.name);
+  const out: Record<string, NamedState> = {};
+  for (const p of Object.values(persons)) {
+    if (Object.hasOwn(out, p.name)) continue; // two people with one name: the first one answers
+    out[p.name] = { muted: p.micMuted, deaf: isDeaf(engine, p), broadcast: p.broadcast, room: roomOf.get(p.id) ?? null };
+  }
+  return out;
+}
+
+/** Their headphones are cut (the bus is muted on the console): deafened, mic cut with it. */
+function isDeaf(engine: Engine, p: Person): boolean {
+  return !!(p.ear && engine.driver.mix(p.ear)?.muted);
+}
+
+/** What the WingSpeak Companion module reads: ids for its lists, names to show. */
+export interface CompanionInfo {
+  persons: {
+    id: string; name: string; room: string | null;
+    muted: boolean; deaf: boolean; broadcast: boolean;
+    hasMic: boolean; hasEar: boolean;
+  }[];
+  rooms: { id: string; name: string }[];
+}
+
+export function companionInfo(engine: Engine): CompanionInfo {
+  const { persons, rooms, lobby } = engine.data;
+  const out: CompanionInfo = { persons: [], rooms: rooms.map(({ id, name }) => ({ id, name })) };
+  // In the app's order: groups first, then the people in no group.
+  const add = (id: string, room: string | null) => {
+    const p = persons[id];
+    if (!p) return;
+    out.persons.push({
+      id, name: p.name, room,
+      muted: p.micMuted, deaf: isDeaf(engine, p), broadcast: p.broadcast,
+      hasMic: !!p.mic, hasEar: !!p.ear,
+    });
+  };
+  for (const r of rooms) for (const m of r.members) add(m, r.id);
+  for (const m of lobby) add(m, null);
+  return out;
+}
+
+// The module stays connected to /api/companion/events (Server-Sent Events): each change goes out at once.
+const streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
+const encoder = new TextEncoder();
+/** Under Bun's idle timeout, so that a quiet stream is not cut. */
+const PING_MS = 5000;
+
+function push(c: ReadableStreamDefaultController<Uint8Array>, text: string) {
+  try {
+    c.enqueue(encoder.encode(text));
+  } catch {
+    streams.delete(c); // the module went away
+  }
+}
+
+let lastSent = '';
+
+/**
+ * The app or the console changed: every connected module gets the state, when it is different
+ * (the console reports often: faders, names; a deafen is a bus muted on it).
+ */
+export function companionPush(engine: Engine) {
+  if (!streams.size) return;
+  const text = `data: ${JSON.stringify(companionInfo(engine))}\n\n`;
+  if (text === lastSent) return;
+  lastSent = text;
+  for (const c of streams) push(c, text);
+}
+
+function events(engine: Engine): Response {
+  let ctl: ReadableStreamDefaultController<Uint8Array>;
+  let timer: ReturnType<typeof setInterval>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      ctl = c;
+      streams.add(c);
+      push(c, `data: ${JSON.stringify(companionInfo(engine))}\n\n`);
+      timer = setInterval(() => (streams.has(c) ? push(c, ': ping\n\n') : clearInterval(timer)), PING_MS);
+    },
+    cancel() {
+      streams.delete(ctl);
+      clearInterval(timer);
+    },
+  });
+  return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+}
+
+/** The answer to /api/companion/…, or null when the path is not ours. */
+export function companionRequest(engine: Engine, req: Request, url: URL): Response | null {
+  if (url.pathname !== '/api/companion' && !url.pathname.startsWith('/api/companion/')) return null;
+  const pin = engine.data.settings.pin;
+  if (pin && url.searchParams.get('pin') !== pin) return fail(401, 'Code régie manquant ou faux (?pin=…)');
+
+  const [action, who, what] = url.pathname.split('/').slice(3).map((s) => decodeURIComponent(s));
+  if (!action || action === 'state' || action === 'info' || action === 'events') {
+    if (req.method !== 'GET') return fail(405, 'GET attendu');
+    if (action === 'events') return events(engine);
+    return json(action === 'info' ? companionInfo(engine) : companionState(engine));
+  }
+  if (req.method !== 'POST') return fail(405, 'POST attendu');
+
+  const persons = Object.values(engine.data.persons);
+  const person = who ? engine.data.persons[who] ?? persons.find((p) => norm(p.name) === norm(who)) : undefined;
+  if (!person) return fail(404, `Personne introuvable : ${who ?? ''}`);
+  const regie = { role: 'regie' as const, personId: null };
+
+  /** on / off / toggle from the current value; null when the word is something else. */
+  const wanted = (now: boolean) => (what === 'on' ? true : what === 'off' ? false : what === 'toggle' ? !now : null);
+  try {
+    if (action === 'mute') {
+      const muted = wanted(person.micMuted);
+      if (muted === null) return fail(400, 'Attendu : /mute/<nom>/on, off ou toggle');
+      engine.handle({ t: 'person.update', id: person.id, patch: { micMuted: muted } }, regie);
+      return json({ ok: true, name: person.name, muted });
+    }
+    if (action === 'deaf') {
+      const deaf = wanted(isDeaf(engine, person));
+      if (deaf === null) return fail(400, 'Attendu : /deaf/<nom>/on, off ou toggle');
+      if (!person.ear) return fail(400, `${person.name} n’a pas d’écoute`);
+      engine.handle({ t: 'mix.mute', id: person.ear, muted: deaf }, regie);
+      return json({ ok: true, name: person.name, deaf });
+    }
+    if (action === 'broadcast') {
+      const broadcast = wanted(person.broadcast);
+      if (broadcast === null) return fail(400, 'Attendu : /broadcast/<nom>/on, off ou toggle');
+      engine.handle({ t: 'person.update', id: person.id, patch: { broadcast } }, regie);
+      return json({ ok: true, name: person.name, broadcast });
+    }
+    if (action === 'room') {
+      if (!what) return fail(400, 'Attendu : /room/<nom>/<groupe> (ou none)');
+      let roomId: string | null = null;
+      if (!NO_ROOM.has(norm(what))) {
+        const room = engine.data.rooms.find((r) => r.id === what || norm(r.name) === norm(what));
+        if (!room) return fail(404, `Groupe introuvable : ${what}`);
+        roomId = room.id;
+      }
+      engine.handle({ t: 'person.move', id: person.id, roomId }, regie);
+      return json({ ok: true, name: person.name, room: roomId && engine.data.rooms.find((r) => r.id === roomId)!.name });
+    }
+  } catch (e) {
+    return fail(400, e instanceof Error ? e.message : String(e));
+  }
+  return fail(404, `Commande inconnue : ${action}`);
+}

@@ -240,34 +240,91 @@ export function AccessTab({ hasPin }: { hasPin: boolean }) {
   const [pin, setPin] = useState('');
   return (
     <>
-      <form className="group" onSubmit={(e) => {
-        e.preventDefault();
-        updateSettings({ pin });
-        patchIdentity({ pin }); // keep this browser in régie with the new code
-        setPin('');
-        toast('info', pin ? 'Code régie enregistré' : 'Code régie retiré');
-      }}>
-        <div className="row">
-          <div className="stack grow">
-            <span>Code régie</span>
-            <span className="hint">{hasPin ? 'Un code protège la régie.' : 'Aucun code : tout le monde a les droits de la régie.'}</span>
+      <section className="section">
+        <div className="section-title">Régie</div>
+        <form className="group" onSubmit={(e) => {
+          e.preventDefault();
+          updateSettings({ pin });
+          patchIdentity({ pin }); // keep this browser in régie with the new code
+          setPin('');
+          toast('info', pin ? 'Code régie enregistré' : 'Code régie retiré');
+        }}>
+          <div className="row">
+            <div className="stack grow">
+              <span>Code régie</span>
+              <span className="hint">{hasPin ? 'Un code protège la régie.' : 'Aucun code : tout le monde a les droits de la régie.'}</span>
+            </div>
+            <span className="row-end">
+              <input className="field" type="password" placeholder={hasPin ? 'Nouveau code' : 'Code'} value={pin}
+                onChange={(e) => setPin(e.target.value)} aria-label="Nouveau code régie" />
+              <button type="submit" className="btn">{pin || !hasPin ? 'Enregistrer' : 'Retirer'}</button>
+            </span>
           </div>
-          <span className="row-end">
-            <input className="field" type="password" placeholder={hasPin ? 'Nouveau code' : 'Code'} value={pin}
-              onChange={(e) => setPin(e.target.value)} aria-label="Nouveau code régie" />
-            <button type="submit" className="btn">{pin || !hasPin ? 'Enregistrer' : 'Retirer'}</button>
-          </span>
+        </form>
+        <p className="note">
+          Chacun gère tout seul ce qui le concerne : son micro, son casque, le volume de chacun, ses groupes.
+          Le code régie donne en plus la main sur tout le monde : déplacer, attribuer les micros et les écoutes, et les options.
+        </p>
+      </section>
+      <section className="section">
+        <div className="section-title">Stream Deck (Companion)</div>
+        <CompanionSection hasPin={hasPin} />
+      </section>
+    </>
+  );
+}
+
+/** How to drive WingSpeak from a Stream Deck: the WingSpeak module for Bitfocus Companion. */
+function CompanionSection({ hasPin }: { hasPin: boolean }) {
+  const urls = useSnap((s) => s.urls);
+  const port = useSnap((s) => s.port);
+  const host = urls[0] ? new URL(urls[0]).hostname : '127.0.0.1';
+  return (
+    <>
+      <div className="group">
+        <div className="row tall">
+          <div className="stack grow">
+            <span>1. Module WingSpeak</span>
+            <span className="hint">Companion → Modules → Import module package</span>
+          </div>
+          <a className="btn" href="/companion/wingspeak-companion.tgz" download>
+            <Icon name="download" size={14} /> Télécharger
+          </a>
         </div>
-      </form>
+        <div className="row tall">
+          <div className="stack grow">
+            <span>2. Connexion « WingSpeak »</span>
+            <span className="hint">Companion → Connections → ajouter WingSpeak</span>
+          </div>
+        </div>
+        <CopyRow label="Adresse IP" text={host} />
+        <CopyRow label="Port" text={String(port)} />
+        {hasPin && <div className="row"><span className="grow">Code régie</span><span className="secondary">celui de l’onglet Accès</span></div>}
+      </div>
       <p className="note">
-        Chacun gère tout seul ce qui le concerne : son micro, son casque, le volume de chacun, ses groupes.
-        Le code régie donne en plus la main sur tout le monde : déplacer, attribuer les micros et les écoutes, et les options.
+        Ensuite, Presets → WingSpeak : micros, sourdines, parler à tous et groupes, couleurs déjà réglées.
       </p>
     </>
   );
 }
 
-const LOG_TAGS: Record<string, string> = { out: 'Envoi', in: 'Console', info: 'Info', error: 'Erreur' };
+function CopyRow({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="row">
+      <span className="grow">{label}</span>
+      <code className="cmd">{text}</code>
+      <button type="button" className="iconbtn" aria-label={`Copier : ${label}`} onClick={() => copyText(text)}>
+        <Icon name="copy" size={15} />
+      </button>
+    </div>
+  );
+}
+
+function copyText(text: string) {
+  navigator.clipboard?.writeText(text).then(() => toast('info', 'Copié'), () => toast('error', 'Copie impossible'));
+}
+
+const LOG_TAGS: Record<string, string> ={ out: 'Envoi', in: 'Console', info: 'Info', error: 'Erreur' };
 
 /** Newest first. Stays on the newest lines, unless one scrolled down to read older ones. */
 export function LogTab() {

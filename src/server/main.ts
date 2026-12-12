@@ -5,6 +5,7 @@ import { NAME_MAX, type ClientMsg, type ClientPresence, type LogLine, type Role,
 import { DEV_SERVER_PORT } from '../shared/ports.ts';
 import { Engine, LOG_HISTORY, PermissionError, type Actor } from './engine.ts';
 import { Store, dataDir } from './store.ts';
+import { companionPush, companionRequest } from './companion.ts';
 import { Updater } from './updater.ts';
 import { autostartEnabled, setAutostart } from './autostart.ts';
 import { listInterfaces, resolveNic } from './network.ts';
@@ -61,6 +62,8 @@ function fetchHandler(req: Request, srv: Server<WsData>): Response | undefined {
     return new Response('WebSocket attendu', { status: 400 });
   }
   if (url.pathname === '/api/health') return Response.json({ app: 'WingSpeak', version: VERSION, console: engine?.driver.info });
+  const companion = engine && companionRequest(engine, req, url);
+  if (companion) return companion;
   if (url.pathname === '/api/window' && req.method === 'POST') {
     // A second double click on WingSpeak.exe: show the window of the one already running.
     if (!isLoopback(srv.requestIP(req)?.address)) return new Response('Interdit', { status: 403 });
@@ -215,8 +218,14 @@ function queue(kind: 'state' | 'console' | 'presence') {
 }
 function flushQueued() {
   for (const k of queued) {
-    if (k === 'state') broadcast({ t: 'state', state: engine.appState() });
-    else if (k === 'console') broadcast({ t: 'console', ...engine.consoleView() });
+    if (k === 'state') {
+      broadcast({ t: 'state', state: engine.appState() });
+      companionPush(engine);
+    }
+    else if (k === 'console') {
+      broadcast({ t: 'console', ...engine.consoleView() });
+      companionPush(engine); // a deafen is a bus muted on the console
+    }
     else broadcast({ t: 'presence', clients: presence() });
   }
   queued.clear();
@@ -377,9 +386,10 @@ function serveStatic(pathname: string): Response {
   const file = assets[pathname] ?? assets['/index.html'];
   if (!file) return new Response('Not found', { status: 404 });
   const immutable = pathname.startsWith('/assets/');
-  return new Response(Bun.file(file), {
-    headers: { 'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' },
-  });
+  const headers: Record<string, string> = { 'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' };
+  // The Companion module: saved as a file, to import in Companion.
+  if (pathname.endsWith('.tgz')) headers['Content-Disposition'] = `attachment; filename="wingspeak-companion-${VERSION}.tgz"`;
+  return new Response(Bun.file(file), { headers });
 }
 
 // ───────────── launcher window ─────────────

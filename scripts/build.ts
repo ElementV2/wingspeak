@@ -72,9 +72,32 @@ export function setWindowsGui(file: string) {
   }
 }
 
+/** Where the interface offers the Companion module (companion-module/) for download. */
+export const COMPANION_MODULE_FILE = 'companion/wingspeak-companion.tgz';
+
+/** The Companion module, packaged by Bitfocus' tools (Node), among the web files: the app hands it out. */
+async function packCompanionModule() {
+  const dir = path.join(root, 'companion-module');
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const inDir = async (cmd: string[], label: string) => {
+    console.log(`\n▸ ${label}`);
+    const p = Bun.spawn(cmd, { cwd: dir, stdout: 'inherit', stderr: 'inherit' });
+    if ((await p.exited) !== 0) throw new Error(`${label} a échoué`);
+  };
+  if (!fs.existsSync(path.join(dir, 'node_modules'))) await inDir([npm, 'ci', '--no-audit', '--no-fund'], 'Module Companion : dépendances');
+  for (const f of fs.readdirSync(dir)) if (f.endsWith('.tgz')) fs.rmSync(path.join(dir, f));
+  await inDir([npm, 'run', 'package'], 'Module Companion');
+  const tgz = fs.readdirSync(dir).find((f) => f.endsWith('.tgz'));
+  if (!tgz) throw new Error('Module Companion : paquet introuvable');
+  const out = path.join(root, 'dist/web', COMPANION_MODULE_FILE);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.copyFileSync(path.join(dir, tgz), out);
+}
+
 async function build() {
   if (!fs.existsSync('assets/app.ico')) await run(['bun', 'scripts/icon.ts'], 'Icône');
   await run(['bunx', 'vite', 'build', '--config', 'src/web/vite.config.ts'], 'Interface web');
+  await packCompanionModule();
   embedWeb();
 
   // Only this build's files: nothing left over from an older one (a source map, an old installer).
