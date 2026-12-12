@@ -1,6 +1,11 @@
 // WingSpeak module for Bitfocus Companion.
 // Actions go to WingSpeak's HTTP API (/api/companion/…); the state comes back live through
 // /api/companion/events (Server-Sent Events), so buttons follow every change, from anywhere.
+//
+// A button targets a person by their id (renaming them keeps the button), with their name kept
+// as a fallback: someone deleted then created again under that name is found again. The text and
+// colour of the ready-made buttons are computed from the person (feedback "look"): a rename shows
+// at once, a deleted person shows in grey.
 
 import { InstanceBase, InstanceStatus, runEntrypoint, combineRgb } from '@companion-module/base'
 
@@ -24,19 +29,30 @@ const C = {
 	dim: combineRgb(130, 130, 130),
 }
 
-/** A name as a variable id: muted_real, room_cadreur_1. */
-const slug = (s) =>
-	s
+/** Accents, case and spaces do not matter when a name is matched. */
+const norm = (s) =>
+	String(s ?? '')
 		.normalize('NFD')
 		.replace(/[̀-ͯ]/g, '')
 		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '_')
-		.replace(/^_|_$/g, '') || 'x'
+		.trim()
+
+/** A name as a variable id: muted_real, room_cadreur_1. */
+const slug = (s) => norm(s).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'x'
 
 const MODES = [
 	{ id: 'toggle', label: 'Basculer' },
 	{ id: 'on', label: 'Activer' },
 	{ id: 'off', label: 'Désactiver' },
+]
+
+/** What a ready-made button shows (feedback "look"). */
+const ROLES = [
+	{ id: 'mic', label: 'Micro' },
+	{ id: 'deaf', label: 'Sourdine' },
+	{ id: 'broadcast', label: 'Parle à tous' },
+	{ id: 'where', label: 'Groupe actuel' },
+	{ id: 'room', label: 'Aller dans un groupe' },
 ]
 
 class WingSpeakInstance extends InstanceBase {
@@ -88,7 +104,7 @@ class WingSpeakInstance extends InstanceBase {
 		if (this.connected === on) return
 		this.connected = on
 		this.setVariableValues({ connected: on })
-		this.checkFeedbacks('offline')
+		this.checkFeedbacks('offline', 'look', 'gone')
 	}
 
 	stop() {
@@ -176,56 +192,92 @@ class WingSpeakInstance extends InstanceBase {
 			this.listSignature = sig
 			this.defineAll()
 		}
-		const roomName = new Map(info.rooms.map((r) => [r.id, r.name]))
 		const values = { connected: true }
 		for (const p of info.persons) {
 			const s = slug(p.name)
 			values[`muted_${s}`] = p.muted
 			values[`deaf_${s}`] = p.deaf
 			values[`broadcast_${s}`] = p.broadcast
-			values[`room_${s}`] = p.room ? (roomName.get(p.room) ?? '') : ''
+			values[`room_${s}`] = this.roomName(p.room)
 		}
 		this.setVariableValues(values)
-		this.checkFeedbacks('muted', 'deaf', 'broadcast', 'in_room')
+		this.checkFeedbacks('muted', 'deaf', 'broadcast', 'in_room', 'look', 'gone')
 	}
 
-	person(id) {
-		return this.info.persons.find((p) => p.id === id)
+	roomName(id) {
+		return id ? (this.info.rooms.find((r) => r.id === id)?.name ?? '') : ''
+	}
+
+	/**
+	 * The person a button means: by id (kept through a rename), else by the name it was made for
+	 * (someone deleted then created again under that name). Undefined when nobody matches.
+	 */
+	target(options) {
+		const byId = this.info.persons.find((p) => p.id === options.person)
+		if (byId) return byId
+		const name = norm(options.name)
+		return name ? this.info.persons.find((p) => norm(p.name) === name) : undefined
+	}
+
+	/** Who to send to WingSpeak: the person found, else the id (WingSpeak says it is unknown). */
+	targetId(options) {
+		return this.target(options)?.id ?? options.person
 	}
 
 	defineAll() {
 		const persons = this.info.persons.map((p) => ({ id: p.id, label: p.name }))
 		const rooms = [...this.info.rooms.map((r) => ({ id: r.id, label: r.name })), { id: NO_ROOM, label: '(aucun groupe)' }]
-		const personOpt = { type: 'dropdown', id: 'person', label: 'Personne', choices: persons, default: persons[0]?.id ?? '' }
+		const personOpt = { type: 'dropdown', id: 'person', label: 'Personne', choices: persons, default: persons[0]?.id ?? '', allowCustom: true }
+		const nameOpt = {
+			type: 'textinput',
+			id: 'name',
+			label: 'Nom (si la personne est supprimée puis recréée, le bouton la retrouve par ce nom)',
+			default: '',
+		}
 		const roomOpt = { type: 'dropdown', id: 'room', label: 'Groupe', choices: rooms, default: rooms[0].id }
 		const modeOpt = { type: 'dropdown', id: 'mode', label: 'Action', choices: MODES, default: 'toggle' }
-		const toggle = (path) => ({ options }) => this.post(`${path}/${encodeURIComponent(options.person)}/${options.mode}`)
+		const roleOpt = { type: 'dropdown', id: 'role', label: 'Affiche', choices: ROLES, default: 'mic' }
+		const toggle = (path) => ({ options }) => this.post(`${path}/${encodeURIComponent(this.targetId(options))}/${options.mode}`)
 
 		this.setActionDefinitions({
-			mute: { name: 'Micro : couper / rétablir', options: [personOpt, modeOpt], callback: toggle('mute') },
-			deaf: { name: 'Sourdine : couper casque + micro', options: [personOpt, modeOpt], callback: toggle('deaf') },
-			broadcast: { name: 'Parler à tous les groupes', options: [personOpt, modeOpt], callback: toggle('broadcast') },
+			mute: { name: 'Micro : couper / rétablir', options: [personOpt, modeOpt, nameOpt], callback: toggle('mute') },
+			deaf: { name: 'Sourdine : couper casque + micro', options: [personOpt, modeOpt, nameOpt], callback: toggle('deaf') },
+			broadcast: { name: 'Parler à tous les groupes', options: [personOpt, modeOpt, nameOpt], callback: toggle('broadcast') },
 			room: {
 				name: 'Groupe : déplacer une personne',
-				options: [personOpt, roomOpt],
-				callback: ({ options }) => this.post(`room/${encodeURIComponent(options.person)}/${encodeURIComponent(options.room)}`),
+				options: [personOpt, roomOpt, nameOpt],
+				callback: ({ options }) => this.post(`room/${encodeURIComponent(this.targetId(options))}/${encodeURIComponent(options.room)}`),
 			},
 		})
 
-		const flag = (key) => ({ options }) => !!this.person(options.person)?.[key]
+		const flag = (key) => ({ options }) => !!this.target(options)?.[key]
 		this.setFeedbackDefinitions({
-			muted: { type: 'boolean', name: 'Micro coupé', defaultStyle: { bgcolor: C.red, color: C.white }, options: [personOpt], callback: flag('muted') },
-			deaf: { type: 'boolean', name: 'En sourdine (casque coupé)', defaultStyle: { bgcolor: C.orange, color: C.white }, options: [personOpt], callback: flag('deaf') },
-			broadcast: { type: 'boolean', name: 'Parle à tous', defaultStyle: { bgcolor: C.blue, color: C.white }, options: [personOpt], callback: flag('broadcast') },
+			look: {
+				type: 'advanced',
+				name: 'Bouton complet (nom, état, couleur)',
+				description: 'Texte et couleur calculés depuis la personne : suit un renommage, gris si elle est supprimée.',
+				options: [personOpt, roleOpt, roomOpt, nameOpt],
+				callback: ({ options }) => this.look(options),
+			},
+			muted: { type: 'boolean', name: 'Micro coupé', defaultStyle: { bgcolor: C.red, color: C.white }, options: [personOpt, nameOpt], callback: flag('muted') },
+			deaf: { type: 'boolean', name: 'En sourdine (casque coupé)', defaultStyle: { bgcolor: C.orange, color: C.white }, options: [personOpt, nameOpt], callback: flag('deaf') },
+			broadcast: { type: 'boolean', name: 'Parle à tous', defaultStyle: { bgcolor: C.blue, color: C.white }, options: [personOpt, nameOpt], callback: flag('broadcast') },
 			in_room: {
 				type: 'boolean',
 				name: 'Dans le groupe',
 				defaultStyle: { bgcolor: C.green, color: C.white },
-				options: [personOpt, roomOpt],
+				options: [personOpt, roomOpt, nameOpt],
 				callback: ({ options }) => {
-					const p = this.person(options.person)
+					const p = this.target(options)
 					return !!p && (p.room ?? NO_ROOM) === options.room
 				},
+			},
+			gone: {
+				type: 'boolean',
+				name: 'Personne supprimée de WingSpeak',
+				defaultStyle: { bgcolor: C.grey, color: C.dim },
+				options: [personOpt, nameOpt],
+				callback: ({ options }) => this.connected && !this.target(options),
 			},
 			offline: {
 				type: 'boolean',
@@ -248,54 +300,71 @@ class WingSpeakInstance extends InstanceBase {
 		this.setPresetDefinitions(this.buildPresets(rooms))
 	}
 
+	/** Text and colours of a ready-made button, from the person it means. */
+	look(options) {
+		if (!this.connected) return {} // the "offline" feedback greys it
+		const p = this.target(options)
+		const name = p?.name ?? (options.name || '?')
+		if (!p) return { text: `${name}\\nSUPPRIMÉ`, bgcolor: C.grey, color: C.dim }
+		switch (options.role) {
+			case 'mic':
+				if (p.deaf) return { text: `${name}\\nSOURDINE`, bgcolor: C.orange, color: C.white }
+				return p.muted ? { text: `${name}\\nMIC OFF`, bgcolor: C.red, color: C.white } : { text: `${name}\\nMIC`, bgcolor: C.black, color: C.white }
+			case 'deaf':
+				return p.deaf ? { text: `${name}\\nSOURDINE`, bgcolor: C.orange, color: C.white } : { text: `${name}\\nCASQUE`, bgcolor: C.black, color: C.white }
+			case 'broadcast':
+				return { text: `${name}\\nÀ TOUS`, bgcolor: p.broadcast ? C.blue : C.black, color: C.white }
+			case 'where':
+				return { text: `${name}\\n${this.roomName(p.room) || 'aucun groupe'}`, bgcolor: C.black, color: C.white }
+			case 'room': {
+				const here = (p.room ?? NO_ROOM) === options.room
+				const label = options.room === NO_ROOM ? 'AUCUN' : this.roomName(options.room) || '?'
+				return { text: `${name}\\n→ ${label}`, bgcolor: here ? C.green : C.black, color: C.white }
+			}
+			default:
+				return { text: name }
+		}
+	}
+
 	/**
-	 * Ready-made buttons, each with its colour feedback (and grey while WingSpeak is unreachable):
-	 * one page per person (mic, deafen, talk to all, current group, a button per group), plus all
-	 * the mics and all the deafens together.
+	 * Ready-made buttons, their look computed from the person (feedback "look"), grey while WingSpeak
+	 * is unreachable: one page per person (mic, deafen, talk to all, current group, a button per
+	 * group), plus all the mics and all the deafens together.
 	 */
 	buildPresets(rooms) {
 		const out = {}
 		const offline = { feedbackId: 'offline', options: {}, style: { bgcolor: C.grey, color: C.dim } }
-		const button = (category, name, text, actionId, options, feedbacks) => ({
+		const button = (category, name, p, text, actionId, options, role, room = NO_ROOM) => ({
 			type: 'button',
 			category,
 			name,
 			style: { text, size: 'auto', color: C.white, bgcolor: C.black },
-			steps: [{ down: actionId ? [{ actionId, options }] : [], up: [] }],
-			feedbacks: [...feedbacks, offline],
+			steps: [{ down: actionId ? [{ actionId, options: { ...options, person: p.id, name: p.name } }] : [], up: [] }],
+			feedbacks: [{ feedbackId: 'look', options: { person: p.id, name: p.name, role, room } }, offline],
 		})
-		const mic = (p, category) =>
-			button(category, `Micro ${p.name}`, `${p.name}\\nMIC`, 'mute', { person: p.id, mode: 'toggle' }, [
-				{ feedbackId: 'muted', options: { person: p.id }, style: { bgcolor: C.red, color: C.white, text: `${p.name}\\nMIC OFF` } },
-				{ feedbackId: 'deaf', options: { person: p.id }, style: { bgcolor: C.orange, color: C.white, text: `${p.name}\\nSOURDINE` } },
-			])
-		const deaf = (p, category) =>
-			button(category, `Sourdine ${p.name}`, `${p.name}\\nCASQUE`, 'deaf', { person: p.id, mode: 'toggle' }, [
-				{ feedbackId: 'deaf', options: { person: p.id }, style: { bgcolor: C.orange, color: C.white, text: `${p.name}\\nSOURDINE` } },
-			])
+		const mic = (p, category) => button(category, `Micro ${p.name}`, p, `${p.name}\\nMIC`, 'mute', { mode: 'toggle' }, 'mic')
+		const deaf = (p, category) => button(category, `Sourdine ${p.name}`, p, `${p.name}\\nCASQUE`, 'deaf', { mode: 'toggle' }, 'deaf')
 
 		for (const p of this.info.persons) {
 			const cat = `Personne : ${p.name}`
-			const s = slug(p.name)
 			if (p.hasMic) out[`mic_${p.id}`] = mic(p, cat)
 			if (p.hasEar) out[`deaf_${p.id}`] = deaf(p, cat)
-			if (p.hasMic)
-				out[`all_${p.id}`] = button(cat, `${p.name} parle à tous`, `${p.name}\\nÀ TOUS`, 'broadcast', { person: p.id, mode: 'toggle' }, [
-					{ feedbackId: 'broadcast', options: { person: p.id }, style: { bgcolor: C.blue, color: C.white } },
-				])
-			out[`where_${p.id}`] = button(cat, `Groupe actuel de ${p.name}`, `${p.name}\\n$(wingspeak:room_${s})`, null, {}, [])
+			if (p.hasMic) out[`all_${p.id}`] = button(cat, `${p.name} parle à tous`, p, `${p.name}\\nÀ TOUS`, 'broadcast', { mode: 'toggle' }, 'broadcast')
+			out[`where_${p.id}`] = button(cat, `Groupe actuel de ${p.name}`, p, `${p.name}\\n${this.roomName(p.room) || 'aucun groupe'}`, null, {}, 'where')
 			for (const r of rooms) {
 				out[`room_${p.id}_${r.id}`] = button(
 					cat,
 					`${p.name} → ${r.label}`,
+					p,
 					`${p.name}\\n→ ${r.id === NO_ROOM ? 'AUCUN' : r.label}`,
 					'room',
-					{ person: p.id, room: r.id },
-					[{ feedbackId: 'in_room', options: { person: p.id, room: r.id }, style: { bgcolor: C.green, color: C.white } }],
+					{ room: r.id },
+					'room',
+					r.id,
 				)
 			}
 		}
-		// The overview pages first in Companion's list: every mic, every deafen.
+		// The overview pages: every mic, every deafen.
 		const all = {}
 		for (const p of this.info.persons) if (p.hasMic) all[`allmics_${p.id}`] = mic(p, 'Tous les micros')
 		for (const p of this.info.persons) if (p.hasEar) all[`alldeaf_${p.id}`] = deaf(p, 'Toutes les sourdines')

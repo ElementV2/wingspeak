@@ -20,3 +20,8 @@ Pilote l'intercom WingSpeak depuis le Stream Deck.
 **Variables** : `$(wingspeak:muted_<nom>)`, `deaf_<nom>`, `broadcast_<nom>`, `room_<nom>` (nom sans accents, ex. `room_real`).
 
 Les listes de personnes et de groupes se mettent à jour toutes seules quand ils changent dans WingSpeak.
+
+**Renommer, supprimer, recréer**
+- Les boutons visent une personne, pas un nom : la renommer dans WingSpeak garde ses boutons, et leur texte suit le nouveau nom.
+- Personne supprimée : ses boutons passent en gris, « SUPPRIMÉ », et un appui ne fait rien.
+- Recréée sous le même nom : les boutons la retrouvent tout seuls (chaque bouton garde aussi le nom, en secours).
