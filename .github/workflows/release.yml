@@ -14,6 +14,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # the Companion module is packaged with Bitfocus' Node tools
       - run: bun install --frozen-lockfile
       - name: Tag and package.json agree
         shell: pwsh
@@ -33,5 +36,7 @@ jobs:
           ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/installer/WingSpeak-Setup-*.exe
+          files: |
+            dist/installer/WingSpeak-Setup-*.exe
+            dist/web/companion/wingspeak-companion.tgz
           body_path: docs/releases/${{ github.ref_name }}.md
