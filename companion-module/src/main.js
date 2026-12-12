@@ -67,7 +67,7 @@ class WingSpeakInstance extends InstanceBase {
 
 	getConfigFields() {
 		return [
-			{ type: 'static-text', id: 'info', width: 12, label: '', value: "L'adresse exacte est dans WingSpeak, onglet Companion." },
+			{ type: 'static-text', id: 'info', width: 12, label: '', value: "L'adresse exacte est dans WingSpeak : Options › Accès › Stream Deck (Companion)." },
 			{ type: 'textinput', id: 'host', label: 'Adresse IP du PC WingSpeak', width: 8, default: '127.0.0.1' },
 			{ type: 'number', id: 'port', label: 'Port', width: 4, default: 7300, min: 1, max: 65535 },
 			{ type: 'textinput', id: 'pin', label: 'Code régie (si défini)', width: 6, default: '' },

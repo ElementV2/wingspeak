@@ -2,7 +2,7 @@
 
 Pilote l'intercom WingSpeak depuis le Stream Deck.
 
-**Connexion** : l'IP du PC qui fait tourner WingSpeak, son port (7300 par défaut), et le code régie s'il y en a un. L'onglet **Companion** de WingSpeak donne l'adresse exacte.
+**Connexion** : l'IP du PC qui fait tourner WingSpeak, son port (7300 par défaut), et le code régie s'il y en a un. WingSpeak donne l'adresse exacte dans **Options › Accès › Stream Deck (Companion)**.
 
 **Actions**
 - *Micro* : couper, rétablir ou basculer le micro d'une personne.

@@ -1,6 +1,6 @@
 {
   "name": "companion-module-wingspeak",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Pilote WingSpeak depuis Companion : micros, groupes, retours en direct",
   "main": "src/main.js",
   "type": "module",

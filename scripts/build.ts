@@ -81,7 +81,10 @@ async function packCompanionModule() {
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const inDir = async (cmd: string[], label: string) => {
     console.log(`\n▸ ${label}`);
-    const p = Bun.spawn(cmd, { cwd: dir, stdout: 'inherit', stderr: 'inherit' });
+    // Bitfocus' tool runs webpack through PowerShell on Windows, where the execution policy may
+    // refuse npm's own npx.ps1: allowed for this child only (the machine's policy is unchanged).
+    const env = { ...process.env, PSExecutionPolicyPreference: 'Bypass' };
+    const p = Bun.spawn(cmd, { cwd: dir, env, stdout: 'inherit', stderr: 'inherit' });
     if ((await p.exited) !== 0) throw new Error(`${label} a échoué`);
   };
   if (!fs.existsSync(path.join(dir, 'node_modules'))) await inDir([npm, 'ci', '--no-audit', '--no-fund'], 'Module Companion : dépendances');
@@ -89,6 +92,10 @@ async function packCompanionModule() {
   await inDir([npm, 'run', 'package'], 'Module Companion');
   const tgz = fs.readdirSync(dir).find((f) => f.endsWith('.tgz'));
   if (!tgz) throw new Error('Module Companion : paquet introuvable');
+  // The tool packs whatever it has, even when webpack failed: a module without its code would install
+  // in Companion and do nothing ("Module files missing"). Never hand that out.
+  const main = path.join(dir, 'pkg', 'main.js');
+  if (!fs.existsSync(main) || fs.statSync(main).size < 10_000) throw new Error('Module Companion : le paquet n’a pas son code (pkg/main.js), webpack a échoué');
   const out = path.join(root, 'dist/web', COMPANION_MODULE_FILE);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.copyFileSync(path.join(dir, tgz), out);
