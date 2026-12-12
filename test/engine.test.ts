@@ -2,25 +2,15 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Engine, PermissionError } from '../src/server/engine.ts';
-import { Store } from '../src/server/store.ts';
-import { SimDriver } from '../src/server/drivers/sim.ts';
+import { PermissionError } from '../src/server/engine.ts';
 import { compareVersions, plainNotes } from '../src/server/updater.ts';
+import { consoleReady, simEngine, until, wait } from './util.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wingspeak-test-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const regie = { role: 'regie' as const, personId: null };
-
-async function setup() {
-  const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
-  const engine = new Engine(store, {
-    state() {}, console() {}, log() {}, scan() {}, toast() {},
-  });
-  await wait(700); // simulator online and ready
-  return { store, engine, sim: engine.driver as SimDriver };
-}
+const setup = () => simEngine(dir);
 
 test('rooms drive the sends, desk changes are put back', async () => {
   const { engine, sim, store } = await setup();
@@ -47,7 +37,7 @@ test('rooms drive the sends, desk changes are put back', async () => {
 
   // Someone switches a managed send off on the desk: it comes back.
   sim.deskChange('ch:1', 'bus:2', false);
-  await wait(300);
+  await until(() => on('ch:1', 'bus:2') === true);
   expect(on('ch:1', 'bus:2')).toBe(true);
 
   // Unassigning B's ear switches what fed it off.
@@ -64,13 +54,8 @@ test('rooms drive the sends, desk changes are put back', async () => {
 });
 
 test('my volume for someone in another group is set on the console ahead, send off, and journaled', async () => {
-  const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
   const lines: string[] = [];
-  const engine = new Engine(store, {
-    state() {}, console() {}, log(l) { lines.push(...l.map((x) => x.text)); }, scan() {}, toast() {},
-  });
-  await wait(700);
-  const sim = engine.driver as SimDriver;
+  const { engine, sim, store } = await simEngine(dir, { log(l) { lines.push(...l.map((x) => x.text)); } });
   engine.handle({ t: 'room.create', name: 'Plateau' }, regie);
   engine.handle({ t: 'room.create', name: 'Technique' }, regie);
   const [plateau, tech] = store.data.rooms;
@@ -78,10 +63,10 @@ test('my volume for someone in another group is set on the console ahead, send o
   engine.handle({ t: 'person.create', name: 'Lumière', mic: 'ch:8', ear: 'bus:8', roomId: tech!.id }, regie);
   const real = Object.values(store.data.persons).find((p) => p.name === 'Réal')!;
   const lum = Object.values(store.data.persons).find((p) => p.name === 'Lumière')!;
-  await wait(200);
+  await until(() => lines.length > 0); // the journal of the creations is out
   lines.length = 0;
   engine.handle({ t: 'listen.set', listener: real.id, speaker: lum.id, db: -6 }, { role: 'participant', personId: real.id });
-  await wait(200);
+  await until(() => lines.some((l) => l.includes('Bus 1') && l.includes('-6.0 dB')));
   const send = sim.getSend(sim.source('ch:8')!, sim.mix('bus:1')!);
   expect(send.on).toBe(false);
   expect(send.db).toBeCloseTo(-6, 1);
@@ -369,7 +354,7 @@ test('bad requests change nothing', async () => {
 test('pre-fader asks first when an X32 pair would change a bus nobody uses', async () => {
   const { engine, store } = await setup();
   engine.handle({ t: 'settings.update', patch: { simModel: 'x32' } }, regie);
-  await wait(700);
+  await consoleReady(engine, 2);
   engine.handle({ t: 'person.create', name: 'A', mic: 'ch:1', ear: 'bus:3' }, regie);
   // Bus 4 shares bus 3's tap and is nobody's ear: asked, nothing written yet.
   const ask = engine.handle({ t: 'console.prepare' }, regie);
@@ -383,7 +368,7 @@ test('pre-fader asks first when an X32 pair would change a bus nobody uses', asy
   expect(engine.handle({ t: 'console.prepare', confirm: true }, regie)).toBeUndefined();
   // On a WING there is no shared tap: never asked.
   engine.handle({ t: 'settings.update', patch: { simModel: 'wing' } }, regie);
-  await wait(700);
+  await consoleReady(engine, 3);
   expect(engine.handle({ t: 'console.prepare' }, regie)).toBeUndefined();
   engine.shutdown();
 });

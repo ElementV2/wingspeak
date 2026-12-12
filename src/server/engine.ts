@@ -66,7 +66,8 @@ export class Engine implements DriverHost {
   /** Which strips exist (ids and stereo members): what routing depends on. */
   private idsSignature = '';
 
-  constructor(private store: Store, private events: EngineEvents) {
+  /** `simStartMs`: how long the simulator takes to come online (tests: 0). */
+  constructor(private store: Store, private events: EngineEvents, private testing: { simStartMs?: number } = {}) {
     this.startDriver();
   }
 
@@ -122,7 +123,7 @@ export class Engine implements DriverHost {
     const nic = resolveNic(s.nic);
     if (s.nic && !nic) this.log('error', `Carte réseau « ${s.nic} » introuvable : toutes les cartes sont utilisées`);
     const opts = { ip: s.ip.trim(), wingSubscribe: s.wingSubscribe, localAddress: () => resolveNic(this.data.settings.nic)?.address };
-    if (s.consoleKind === 'sim') this.driver = new SimDriver(this, s.simModel);
+    if (s.consoleKind === 'sim') this.driver = new SimDriver(this, s.simModel, this.testing.simStartMs);
     else if (s.consoleKind === 'wing') this.driver = new WingDriver(this, opts);
     else if (s.consoleKind === 'xair') this.driver = new XAirDriver(this, opts);
     else this.driver = new X32Driver(this, opts);

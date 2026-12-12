@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Engine, MAX_ROOMS } from '../src/server/engine.ts';
+import { MAX_ROOMS } from '../src/server/engine.ts';
 import { Store, cleanSettings, parseData } from '../src/server/store.ts';
 import { companionRequest } from '../src/server/companion.ts';
 import { parseClientMsg } from '../src/server/messages.ts';
@@ -11,7 +11,7 @@ import { sameHost } from '../src/server/network.ts';
 import { decode, encode, f, i } from '../src/server/osc.ts';
 import { dbToX32, dbToX32Send, sendStep, x32ToDb } from '../src/server/drivers/x32law.ts';
 import { wingLevel } from '../src/server/drivers/wing.ts';
-import type { SimDriver } from '../src/server/drivers/sim.ts';
+import { simEngine, wait } from './util.ts';
 
 // What production must survive: hostile or broken input, a crash at the wrong moment, a console's
 // rounding. One test per defect found in the release audit.
@@ -19,15 +19,8 @@ import type { SimDriver } from '../src/server/drivers/sim.ts';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wingspeak-hardening-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const regie = { role: 'regie' as const, personId: null };
-
-async function setup() {
-  const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
-  const engine = new Engine(store, { state() {}, console() {}, log() {}, scan() {}, toast() {} });
-  await wait(700); // simulator online and ready
-  return { store, engine, sim: engine.driver as SimDriver };
-}
+const setup = () => simEngine(dir);
 
 describe('browser messages', () => {
   test('anything but an object with a type is ignored, never thrown', () => {

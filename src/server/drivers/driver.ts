@@ -17,7 +17,30 @@ export interface DriverHost {
   log(dir: LogLine['dir'], text: string): void;
 }
 
-export interface DriverOptions {
+/**
+ * The timings of an OSC driver, all optional: tests shorten them to run in milliseconds instead of
+ * seconds; the app always uses the console's own (see oscdriver.ts).
+ */
+export interface DriverTiming {
+  /** Periodic work (ping, lost check, polls). */
+  tickMs?: number;
+  pingMs?: number;
+  /** No answer for this long: the console is lost. */
+  lostMs?: number;
+  /** Lost this long: the socket is made again. */
+  relinkMs?: number;
+  /** A written send is read back this long after. */
+  verifyMs?: number;
+  /** A read-back that differs this soon after our write means the write did not land. */
+  settleMs?: number;
+  /** Messages per burst and pause between bursts. */
+  burst?: number;
+  gapMs?: number;
+  /** After a refresh, ready at the latest after this long. */
+  readyAfterMs?: number;
+}
+
+export interface DriverOptions extends DriverTiming {
   ip: string;
   wingSubscribe: boolean;
   port?: number; // tests only: the console's fixed port otherwise

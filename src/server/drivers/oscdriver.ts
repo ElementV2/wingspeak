@@ -1,7 +1,7 @@
 import type { ConsoleIdentity, ConsoleKind, Strip } from '../../shared/types.ts';
 import { describe, type OscArg, type OscMessage } from '../osc.ts';
 import { OscLink } from '../udp.ts';
-import { Driver, sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
+import { Driver, sendKey, type DriverHost, type DriverOptions, type DriverTiming, type SendState } from './driver.ts';
 
 /** What differs between two OSC consoles at the connection level. */
 export interface OscDialect {
@@ -67,9 +67,16 @@ export abstract class OscDriver extends Driver {
   private lastPing = 0;
   private pingSent = 0;
   private lastLink = 0;
+  /** The timings in use: the constants above and the dialect's, unless the options (tests) say otherwise. */
+  private t: Required<DriverTiming>;
 
   constructor(host: DriverHost, kind: ConsoleKind, protected opts: DriverOptions, private dialect: OscDialect) {
     super(host, kind, opts.ip);
+    this.t = {
+      tickMs: opts.tickMs ?? TICK_MS, pingMs: opts.pingMs ?? PING_MS, lostMs: opts.lostMs ?? LOST_MS,
+      relinkMs: opts.relinkMs ?? RELINK_MS, verifyMs: opts.verifyMs ?? VERIFY_MS, settleMs: opts.settleMs ?? SETTLE_MS,
+      burst: opts.burst ?? dialect.burst, gapMs: opts.gapMs ?? dialect.gapMs, readyAfterMs: opts.readyAfterMs ?? dialect.readyAfterMs,
+    };
   }
 
   /** Periodic reads while online (called every 250 ms). */
@@ -85,7 +92,7 @@ export abstract class OscDriver extends Driver {
     if (this.ticker || this.stopped) return;
     this.setInfo({ status: 'connecting', error: null });
     this.openLink();
-    this.ticker = setInterval(() => this.tick(), TICK_MS);
+    this.ticker = setInterval(() => this.tick(), this.t.tickMs);
     this.tick();
   }
 
@@ -107,7 +114,7 @@ export abstract class OscDriver extends Driver {
     this.link?.close();
     this.lastLink = Date.now();
     const first = this.link === null;
-    this.link = new OscLink(this.opts.ip, port, (m) => this.receive(m), (e) => this.onError(e), d.burst, d.gapMs, this.opts.localAddress?.());
+    this.link = new OscLink(this.opts.ip, port, (m) => this.receive(m), (e) => this.onError(e), this.t.burst, this.t.gapMs, this.opts.localAddress?.());
     // Said once: while the console stays away the link is made again every 15 s, silently.
     if (first) this.host.log('info', `${d.name} : connexion à ${this.opts.ip}:${port} (OSC)`);
   }
@@ -121,18 +128,18 @@ export abstract class OscDriver extends Driver {
 
   private tick() {
     const now = Date.now();
-    if (now - this.lastPing >= PING_MS) {
+    if (now - this.lastPing >= this.t.pingMs) {
       this.lastPing = this.pingSent = now;
       this.link?.now(this.dialect.ping);
     }
     const online = this.info.status === 'online';
-    if (online && now - this.lastReply > LOST_MS) {
+    if (online && now - this.lastReply > this.t.lostMs) {
       this.clearReady();
       this.link?.clearReads();
       this.setInfo({ status: 'lost', ready: false, rttMs: null });
       this.host.log('error', `${this.dialect.name} : la console ne répond plus`);
     }
-    if (!online && now - Math.max(this.lastReply, this.lastLink) > RELINK_MS) this.openLink();
+    if (!online && now - Math.max(this.lastReply, this.lastLink) > this.t.relinkMs) this.openLink();
     if (online) this.poll(now);
   }
 
@@ -182,7 +189,7 @@ export abstract class OscDriver extends Driver {
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
       if (this.info.status === 'online') this.setInfo({ ready: true });
-    }, this.dialect.readyAfterMs);
+    }, this.t.readyAfterMs);
   }
 
   protected write(address: string, args: OscArg[]) {
@@ -209,7 +216,7 @@ export abstract class OscDriver extends Driver {
     this.changed('sends');
     const w = this.written.get(key);
     const differs = w && (next.on !== w.on || (next.db !== undefined && !this.sameLevel(next.db, w.db)));
-    if (w && differs && Date.now() - w.at < SETTLE_MS) {
+    if (w && differs && Date.now() - w.at < this.t.settleMs) {
       if (w.tries < MAX_TRIES) this.changed('unapplied');
       else if (w.warnedAt === undefined) {
         w.warnedAt = Date.now();
@@ -226,7 +233,7 @@ export abstract class OscDriver extends Driver {
       this.verifyTimer = null;
       for (const a of this.verifyQueue) this.link?.read(a);
       this.verifyQueue.clear();
-    }, VERIFY_MS);
+    }, this.t.verifyMs);
   }
 
   /**
@@ -239,7 +246,7 @@ export abstract class OscDriver extends Driver {
     // Writing the same value again is a retry; a new value starts over.
     const prev = this.written.get(key);
     const now = Date.now();
-    const retry = prev && prev.on === on && this.sameLevel(prev.db, db) && now - prev.at < SETTLE_MS * 2;
+    const retry = prev && prev.on === on && this.sameLevel(prev.db, db) && now - prev.at < this.t.settleMs * 2;
     this.written.set(key, { on, db, at: now, tries: retry ? prev.tries + 1 : 1, warnedAt: retry ? prev.warnedAt : undefined });
   }
 

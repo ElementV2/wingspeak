@@ -6,21 +6,20 @@ import { decode, describe, encode, f, i, s, type OscArg } from '../src/server/os
 import { WingDriver } from '../src/server/drivers/wing.ts';
 import { X32Driver } from '../src/server/drivers/x32.ts';
 import { XAirDriver } from '../src/server/drivers/xair.ts';
-import type { Driver, DriverHost } from '../src/server/drivers/driver.ts';
+import type { Driver, DriverHost, DriverOptions } from '../src/server/drivers/driver.ts';
 import { WING_COLORS } from '../src/shared/colors.ts';
+import { FAST, until, wait } from './util.ts';
 
 const host: DriverHost = { changed() {}, log() {} };
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach((c) => c()));
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(cond: () => boolean, ms = 8000) {
-  const end = Date.now() + ms;
-  while (!cond()) {
-    if (Date.now() > end) throw new Error('timeout');
-    await wait(20);
-  }
-}
+/** A driver's options against a fake console on this port, with the test timings. */
+const opts = (port: number): DriverOptions => ({ ip: '127.0.0.1', wingSubscribe: false, port, localAddress: () => '127.0.0.1', ...FAST });
+/** Long enough for a written send to have been read back. */
+const READ_BACK = FAST.verifyMs! * 4;
+/** Long enough for anything still to come (a read-back, a retry) to have come. */
+const QUIET = FAST.verifyMs! * 10;
 
 interface Fake {
   port: number;
@@ -85,7 +84,7 @@ test('WING: identity, names, mono/stereo, node dumps and writes', async () => {
     }
     return null;
   });
-  const d = start(new WingDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  const d = start(new WingDriver(host, opts(fake.port)));
   await until(() => d.info.ready);
   expect(d.info.model).toBe('WING Compact');
   expect(d.info.firmware).toBe('3.0.6');
@@ -153,7 +152,7 @@ test('X32: identity, linked pairs, level law, writes and /xremote pushes', async
     if (a.endsWith('/fader')) return [a, [f(0.75)]];
     return null;
   });
-  const d = start(new X32Driver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  const d = start(new X32Driver(host, opts(fake.port)));
   await until(() => d.info.ready);
   expect(d.info.model).toBe('X32 Compact');
   await until(() => d.source('ch:1')?.stereo === true && d.mix('bus:3')?.stereo === true);
@@ -212,7 +211,7 @@ test('X32: identity, linked pairs, level law, writes and /xremote pushes', async
 test('a stopped driver tells nobody anything', async () => {
   let calls = 0;
   const fake = await fakeConsole((a) => (a === '/xinfo' ? ['/xinfo', [s('127.0.0.1'), s('X'), s('X32'), s('4')]] : null));
-  const d = new X32Driver({ changed() { calls++; }, log() {} }, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' });
+  const d = new X32Driver({ changed() { calls++; }, log() {} }, opts(fake.port));
   d.start();
   await until(() => d.info.status === 'online');
   d.stop();
@@ -260,7 +259,7 @@ test('X32: a lost write is noticed within a second and written again; a refused 
     },
     log(dir, text) { if (dir === 'error') errors.push(text); },
   };
-  d = start(new X32Driver(h, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' })) as X32Driver;
+  d = start(new X32Driver(h, opts(fake.port))) as X32Driver;
   await until(() => d.info.ready);
 
   // The first "on" is lost: the read-back says off, it is written again and lands.
@@ -284,14 +283,14 @@ test('X32: a lost write is noticed within a second and written again; a refused 
   expect(errors).toHaveLength(1);
   expect(errors[0]).toContain('3 essais');
   const tries = fake.writes.length;
-  await wait(1200);
+  await wait(QUIET);
   expect(changes.filter((c) => c === 'unapplied')).toHaveLength(2); // tries 2 and 3
   expect(fake.writes.length).toBe(tries); // nothing written since
 }, 20000);
 
 test('X32: after the console was away, what it really has is read again, not what we wrote meanwhile', async () => {
   const { fake, state, ctl } = await lossyX32();
-  const d = start(new X32Driver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  const d = start(new X32Driver(host, opts(fake.port)));
   await until(() => d.info.ready);
   // The desk goes away; we write a send that never reaches it.
   ctl.silent = true;
@@ -329,7 +328,7 @@ test('X Air: model size, unpadded buses, links, sends without on/off, per-send t
     if (a.endsWith('/fader')) return [a, [f(0.75)]];
     return null;
   });
-  const d = start(new XAirDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  const d = start(new XAirDriver(host, opts(fake.port)));
   await until(() => d.info.ready);
   expect(d.info.model).toBe('XR16');
   await until(() => d.source('ch:1')?.stereo === true && d.mix('bus:3')?.stereo === true);
@@ -365,7 +364,7 @@ test('X Air: model size, unpadded buses, links, sends without on/off, per-send t
   ]);
 
   // Off keeps the level it should have, read back or not: the engine finds nothing to write again.
-  await wait(700);
+  await wait(READ_BACK);
   expect(d.getSend(aux, bus1)).toEqual({ on: false, db: -6 });
   d.setSend(aux, bus1, true, -6);
   await until(() => state.get('/rtn/aux/mix/01/level')?.value !== 0);
@@ -373,7 +372,7 @@ test('X Air: model size, unpadded buses, links, sends without on/off, per-send t
   expect(d.getSend(aux, bus1).db).toBeCloseTo(-6, 0);
   // On at −∞ (a mic at its lowest) stays on for the app, not "off".
   d.setSend(ch7, bus2, true, -144);
-  await wait(700);
+  await wait(READ_BACK);
   expect(d.getSend(ch7, bus2)).toEqual({ on: true, db: -144 });
 
   // A send raised at the desk, pushed because of /xremote: on (the engine will put it back).
@@ -398,7 +397,7 @@ test('X Air: an XR12 shows its 12 channels and 2 buses even if the firmware answ
     if (a.endsWith('/fader')) return [a, [f(0.75)]];
     return null;
   });
-  const d = start(new XAirDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  const d = start(new XAirDriver(host, opts(fake.port)));
   await until(() => d.info.ready && d.topology.mixes.length === 2);
   expect(d.topology.sources.map((st) => st.id)).toEqual([...Array.from({ length: 12 }, (_, k) => `ch:${k + 1}`), 'aux:1']);
   expect(d.topology.mixes.map((m) => m.id)).toEqual(['bus:1', 'bus:2']);
@@ -419,15 +418,15 @@ test('X32 with "keep aligned": a value the console refuses is not written again 
     },
     log() {},
   };
-  d = start(new X32Driver(h, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' })) as X32Driver;
+  d = start(new X32Driver(h, opts(fake.port))) as X32Driver;
   await until(() => d.info.ready);
   ctl.drop = (a) => a === '/ch/02/mix/06/on';
   const [src, mix] = want();
   d.setSend(src, mix, true, 0);
-  await wait(3000);
+  await until(() => d.refuses(src, mix, true, 0)); // tried 3 times, given up
   const ons = fake.writes.length;
-  await wait(2000);
-  expect(fake.writes.length).toBe(ons); // settled: nothing written for 2 s
+  await wait(QUIET);
+  expect(fake.writes.length).toBe(ons); // settled: nothing written since
   expect(d.refuses(src, mix, true, 0)).toBe(true);
   expect(d.refuses(src, mix, false, 0)).toBe(false); // another value is written as usual
 }, 20000);
@@ -454,17 +453,17 @@ test('X Air: a send opened so low it falls on −∞ stays on, and is not writte
     return null;
   });
   const h: DriverHost = { changed(w) { if (w === 'unapplied') unapplied++; }, log() {} };
-  const d = start(new XAirDriver(h, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  const d = start(new XAirDriver(h, opts(fake.port)));
   await until(() => d.info.ready);
   const src = d.source('ch:3')!, mix = d.mix('bus:2')!;
   d.setSend(src, mix, true, -89);
   expect(d.getSend(src, mix).on).toBe(true);
-  await wait(900); // read back
+  await wait(READ_BACK);
   expect(d.getSend(src, mix).on).toBe(true);
   expect(unapplied).toBe(0);
   // −12 dB and the next position up are two different levels, both written exactly.
   d.setSend(src, mix, true, -12);
-  await wait(900);
+  await wait(READ_BACK);
   expect(unapplied).toBe(0);
   expect(d.sameLevel(d.getSend(src, mix).db!, -12)).toBe(true);
 }, 20000);

@@ -11,7 +11,8 @@ export class SimDriver extends Driver {
   private sends = new Map<string, SendState>();
   private timers: ReturnType<typeof setTimeout>[] = [];
 
-  constructor(host: DriverHost, private model: SimModel) {
+  /** Online `startMs` after start(), ready as long again after (tests: 0). */
+  constructor(host: DriverHost, private model: SimModel, private startMs = 250) {
     super(host, 'sim', '127.0.0.1');
     const wing = model === 'wing';
     const color = (k: number) => (wing ? WING_COLORS[(k % 12) + 1]! : x32Color((k % 7) + 1));
@@ -61,8 +62,8 @@ export class SimDriver extends Driver {
     this.timers.push(setTimeout(() => {
       this.setInfo({ status: 'online', model: look[1], name: 'Simulateur', firmware: look[2], rttMs: 1 });
       this.changed('topology');
-    }, 250));
-    this.timers.push(setTimeout(() => this.setInfo({ ready: true }), 500));
+    }, this.startMs));
+    this.timers.push(setTimeout(() => this.setInfo({ ready: true }), this.startMs * 2));
   }
 
   stop() {

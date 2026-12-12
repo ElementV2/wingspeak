@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Engine } from '../src/server/engine.ts';
 import { Store } from '../src/server/store.ts';
 import { companionPush, companionRequest } from '../src/server/companion.ts';
+import { consoleReady } from './util.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wingspeak-companion-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
@@ -19,7 +20,7 @@ function call(engine: Engine, method: string, p: string) {
 test('Companion mutes, moves and reads back by name', async () => {
   let states = 0;
   const store = new Store(fs.mkdtempSync(path.join(dir, 's-')));
-  const engine = new Engine(store, { state() { states++; }, console() {}, log() {}, scan() {}, toast() {} });
+  const engine = new Engine(store, { state() { states++; }, console() {}, log() {}, scan() {}, toast() {} }, { simStartMs: 0 });
   engine.handle({ t: 'room.create', name: 'Plateau' }, regie);
   engine.handle({ t: 'person.create', name: 'Réal' }, regie);
 
@@ -39,7 +40,7 @@ test('Companion mutes, moves and reads back by name', async () => {
   expect(call(engine, 'GET', '/api/companion/mute/Réal/on').status).toBe(405);
 
   // Deafen (Discord's rules): ear cut on the console, mic with it; given back as it was.
-  await new Promise((r) => setTimeout(r, 700)); // simulator ready
+  await consoleReady(engine);
   engine.handle({ t: 'person.create', name: 'Son', mic: 'ch:7', ear: 'bus:7' }, regie);
   expect(call(engine, 'POST', '/api/companion/deaf/Réal/on').status).toBe(400); // no ear
   expect((await call(engine, 'POST', '/api/companion/deaf/son/toggle').json()).deaf).toBe(true);
