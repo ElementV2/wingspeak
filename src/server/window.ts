@@ -1,6 +1,7 @@
 // The launcher window: a native window (WebView2, the engine of Edge already in Windows) showing
 // the launcher page of the local server. It runs in its own process (`WingSpeak.exe --window <url>`)
-// because webview.run() holds its thread until the window closes; the server watches it exit.
+// because webview.run() holds its thread until the window closes; the server watches it exit, and
+// it watches the server's process in turn (a dead server must not leave a dead page and tray icon).
 //
 // It behaves like FluxOMT's window: an icon in the notification area (click: show, right click:
 // menu), minimising hides it there, the close box asks first (Annuler / Réduire / Quitter).
@@ -12,15 +13,21 @@ import { SizeHint, Webview } from './webview/index.ts';
 import { lib } from './webview/ffi.ts';
 import iconFile from '../../assets/app.ico' with { type: 'file' };
 import { LAUNCHER_SIZE, WINDOW_TITLE, localDir, openBrowser } from './desktop.ts';
+import { dataDir } from './store.ts';
 import {
-  SC_MAXIMIZE, SC_MINIMIZE, TrayIcon, WM_CLOSE, WM_SYSCOMMAND, WM_TRAY,
-  centerWindow, lockWindowSize, popupMenu, registerMessage, setIcon, showWindow, styleWindow, subclassWindow, systemIsDark,
+  SC_MAXIMIZE, SC_MINIMIZE, TrayIcon, WM_CLOSE, WM_SYSCOMMAND, WM_TIMER, WM_TRAY,
+  centerWindow, killTimer, lockWindowSize, messageBox, openProcess, popupMenu, processEnded, registerMessage, setIcon, setTimer,
+  showWindow, styleWindow, subclassWindow, systemIsDark,
 } from './win32.ts';
 
+/** How often the window checks that the server's process is still there. */
+const SERVER_CHECK_MS = 1000;
+const SERVER_TIMER = 0x5753; // any id of ours
 
 export interface WindowOptions {
   hidden: boolean;       // started with Windows, "démarrer réduit"
   trayMinimize: boolean; // minimising hides the window in the notification area
+  serverPid: number | null; // the server that opened this window: watched
 }
 
 const prefsFile = path.join(localDir, 'window.json');
@@ -76,6 +83,13 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
   tray.add();
   const taskbarCreated = registerMessage('TaskbarCreated');
 
+  // The server runs in another process. Killed (Task Manager, a crash Bun could not catch), it cannot
+  // close this window: the window notices on its own. A Windows timer, as JS timers do not run while
+  // webview.run() holds the thread; its WM_TIMER comes through the window procedure below.
+  const server = opts.serverPid ? openProcess(opts.serverPid) : null;
+  let serverGone = false;
+  if (server) setTimer(hwnd, SERVER_TIMER, SERVER_CHECK_MS);
+
   const quit = () => {
     tray.remove();
     lib.symbols.webview_terminate(view.unsafeHandle);
@@ -91,6 +105,24 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
 
   // Kept referenced until the process ends: Windows calls it for every message of the window.
   const proc = subclassWindow(hwnd, (msg, wp, lp) => {
+    if (msg === WM_TIMER && wp === BigInt(SERVER_TIMER)) {
+      if (server && !serverGone && processEnded(server)) {
+        serverGone = true;
+        killTimer(hwnd, SERVER_TIMER);
+        showWindow(hwnd, false);
+        tray.remove();
+        // Here, while webview's loop still runs: once it has stopped, a WM_QUIT left in the queue
+        // would close the message box at once. Modal, like the tray menu above it.
+        const log = path.join(dataDir(false), 'wingspeak.log');
+        messageBox(
+          `Le serveur WingSpeak s’est arrêté de façon inattendue : l’intercom ne pilote plus la console.\n\nRelancez WingSpeak.\n\nDétails dans le journal :\n${log}`,
+          'WingSpeak — serveur arrêté',
+          'warning',
+        );
+        quit();
+      }
+      return 0n;
+    }
     if (msg === WM_CLOSE) {
       if (!ready) quit(); // the page never loaded: nothing to ask with
       else view.eval('window.__wingspeakClose && window.__wingspeakClose()');
@@ -135,5 +167,5 @@ export async function runWindow(url: string, opts: WindowOptions): Promise<never
   view.run(); // returns when the window is gone
   tray.remove();
   void proc;
-  process.exit(0);
+  process.exit(serverGone ? 1 : 0);
 }

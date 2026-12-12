@@ -4,7 +4,7 @@ import type { Server, ServerWebSocket, Subprocess, WebSocketHandler } from 'bun'
 import { NAME_MAX, type ClientMsg, type ClientPresence, type LogLine, type Role, type ServerMsg } from '../shared/types.ts';
 import { DEV_SERVER_PORT } from '../shared/ports.ts';
 import { Engine, LOG_HISTORY, PermissionError, type Actor } from './engine.ts';
-import { Store, dataDir } from './store.ts';
+import { DEFAULT_SETTINGS, Store, dataDir, parseData } from './store.ts';
 import { companionPush, companionRequest } from './companion.ts';
 import { Updater } from './updater.ts';
 import { autostartEnabled, setAutostart } from './autostart.ts';
@@ -13,23 +13,57 @@ import { PinGuard } from './pin.ts';
 import { parseClientMsg } from './messages.ts';
 import { errorText } from '../shared/text.ts';
 import { WINDOW_TITLE, openBrowser } from './desktop.ts';
+import { focusWindow, messageBox } from './win32.ts';
+import { acquireInstanceLock, instanceLockName, releaseInstanceLock, waitForInstance } from './instance.ts';
 import pkg from '../../package.json';
 
 const VERSION: string = pkg.version;
 const args = process.argv.slice(2);
+const dev = args.includes('--dev');
+const windowMode = args[0] === '--window' && !!args[1];
+/** Set once the server runs: until then any error is fatal (see fatalStart). */
+let started = false;
+/** The log file, once it is open (null while developing: the terminal has it all). */
+let logFile: string | null = null;
 
 // A bug in one handler must never stop the intercom in the middle of a show: it is written to the
-// log and the server keeps running (Bun would otherwise exit).
-process.on('uncaughtException', (e) => console.error('Erreur non prévue :', e));
-process.on('unhandledRejection', (e) => console.error('Promesse rejetée :', e));
+// log and the server keeps running (Bun would otherwise exit). While starting, though, it would
+// leave a process with no server, holding the single-instance lock: it stops, and says why.
+process.on('uncaughtException', (e) => (started || windowMode ? console.error('Erreur non prévue :', e) : fatalStart(e)));
+process.on('unhandledRejection', (e) => (started || windowMode ? console.error('Promesse rejetée :', e) : fatalStart(e)));
 
-// `WingSpeak.exe --window <url>`: this process is only the launcher window (see window.ts).
-if (args[0] === '--window' && args[1]) {
-  const { runWindow } = await import('./window.ts');
-  await runWindow(args[1], { hidden: args.includes('--hidden'), trayMinimize: !args.includes('--no-tray-minimize') });
+/**
+ * WingSpeak cannot start. The .exe has no console: without a message box the user would only see
+ * nothing happen. The reason goes to the log and on screen, with where the log is.
+ */
+function fatalStart(e: unknown, what = 'WingSpeak n’a pas pu démarrer.'): never {
+  console.error(what, e);
+  if (!dev && process.platform === 'win32') {
+    releaseInstanceLock(); // a double click meanwhile may start normally
+    const where = logFile ? `\n\nDétails dans le journal :\n${logFile}` : '';
+    try {
+      // Synchronous on purpose: the process must not go on while the box waits for OK.
+      // Its title differs from WINDOW_TITLE: a second WingSpeak must not take it for the launcher.
+      messageBox(`${what}\n\n${errorText(e)}${where}`, 'WingSpeak — erreur', 'error');
+    } catch {
+      /* no message box either: the log has it */
+    }
+  }
+  process.exit(1);
 }
 
-const dev = args.includes('--dev');
+// `WingSpeak.exe --window <url>`: this process is only the launcher window (see window.ts).
+if (windowMode) {
+  const serverPid = Number(args.find((a) => a.startsWith('--server-pid='))?.split('=')[1]) || null;
+  try {
+    const { runWindow } = await import('./window.ts');
+    await runWindow(args[1]!, { hidden: args.includes('--hidden'), trayMinimize: !args.includes('--no-tray-minimize'), serverPid });
+  } catch (e) {
+    // WebView2 missing or broken: the server quits with its window, the user must know why.
+    fatalStart(e, 'La fenêtre de WingSpeak n’a pas pu s’ouvrir.');
+  }
+}
+
 const portArg = Number(args.find((a) => a.startsWith('--port='))?.split('=')[1]) || null;
 const compiled = /~BUN|\$bunfs/.test(Bun.main);
 /** Proves a connection comes from our own launcher window: it gets the régie without a code. */
@@ -43,7 +77,91 @@ const WS_MAX_MESSAGE = 64 * 1024;
 /** Wrong régie codes make their address wait (browsers and Stream Deck alike). */
 const pinGuard = new PinGuard();
 
-const store = new Store(dataDir(dev));
+// ───────────── one WingSpeak at a time, then the log (both before anything else) ─────────────
+
+const dir = dataDir(dev);
+const lockName = instanceLockName(dir);
+let lock = acquireInstanceLock(lockName);
+if (lock === 'busy') {
+  // Already running (double click on the .exe), or still starting, or quitting: show its window and
+  // stop here, before touching its log, its data, its console or its update folder.
+  if (!(await waitForInstance(lockName, showRunningInstance))) {
+    if (dev) console.log(`WingSpeak tourne déjà pour ${dir}`);
+    process.exit(0);
+  }
+  lock = 'acquired';
+}
+
+/** Brings the running instance's launcher window to the front; true when it answered. */
+async function showRunningInstance(): Promise<boolean> {
+  if (dev) return false;
+  if (focusWindow(WINDOW_TITLE)) return true;
+  // Hidden in the notification area is found above; no window at all (--no-window, closed): asks it.
+  const p = portArg ?? storedPort();
+  try {
+    const r = await fetch(`http://127.0.0.1:${p}/api/window`, { method: 'POST', signal: AbortSignal.timeout(1500) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** The port in wingspeak.json, read without the Store (which may write): it belongs to the other one. */
+function storedPort(): number {
+  try {
+    return parseData(fs.readFileSync(path.join(dir, 'wingspeak.json'), 'utf8'))?.settings.port ?? DEFAULT_SETTINGS.port;
+  } catch {
+    return DEFAULT_SETTINGS.port;
+  }
+}
+
+// ───────────── log file (the installed .exe has no console window) ─────────────
+
+if (!dev) logFile = startLog(dir);
+if (lock === 'unavailable' && process.platform === 'win32') console.error('Verrou d’instance indisponible : un second WingSpeak ne serait pas détecté à coup sûr');
+
+function startLog(folder: string): string | null {
+  const file = path.join(folder, 'wingspeak.log');
+  let size = 0;
+  let ok = false;
+  const start = () => {
+    try {
+      // The lines that led to a problem are worth keeping: the full log goes aside, not away.
+      if (fs.existsSync(file)) fs.renameSync(file, `${file}.1`);
+    } catch {
+      /* locked: started again in place */
+    }
+    try {
+      const head = `WingSpeak ${VERSION} — ${new Date().toISOString()}\n`;
+      fs.writeFileSync(file, head);
+      size = head.length;
+      ok = true;
+    } catch {
+      /* read-only folder: no log */
+    }
+  };
+  try {
+    fs.mkdirSync(folder, { recursive: true }); // first start: the Store has not made it yet
+  } catch {
+    /* the Store will say why */
+  }
+  start();
+  const write = (...a: unknown[]) => {
+    const line = a.map((x) => (x instanceof Error ? x.stack : String(x))).join(' ') + '\n';
+    if (size + line.length > LOG_FILE_MAX) start();
+    try {
+      fs.appendFileSync(file, line);
+      size += line.length;
+    } catch {
+      /* ignore */
+    }
+  };
+  console.log = write;
+  console.error = write;
+  return ok ? file : null;
+}
+
+const store = new Store(dir);
 
 interface WsData {
   id: string;
@@ -118,7 +236,10 @@ function listen(p: number): Server<WsData> {
   return Bun.serve<WsData>({ port: p, hostname: '0.0.0.0', fetch: fetchHandler, websocket });
 }
 
-/** WingSpeak itself already answers on this port (and not some other application)? */
+/**
+ * WingSpeak itself already answers on this port (and not some other application)? Since the
+ * instance lock, only another data folder's WingSpeak or a version from before the lock.
+ */
 async function wingspeakAt(p: number): Promise<boolean> {
   try {
     const r = await fetch(`http://127.0.0.1:${p}/api/health`, { signal: AbortSignal.timeout(1500) });
@@ -151,9 +272,8 @@ async function claimPort(wanted: number): Promise<{ server: Server<WsData>; port
 const wantedPort = dev ? DEV_SERVER_PORT : portArg ?? store.data.settings.port;
 const claimed = await claimPort(wantedPort);
 if (!claimed) {
-  // Already running (double click on the .exe): show the open instance's window and stop here,
-  // before touching its log, its console or its update folder.
-  const shown = !dev && (await import('./win32.ts')).focusWindow(WINDOW_TITLE);
+  // A WingSpeak the lock does not cover (older version, other data folder) has the port: show it.
+  const shown = !dev && focusWindow(WINDOW_TITLE);
   if (!dev && !shown) await fetch(`http://127.0.0.1:${wantedPort}/api/window`, { method: 'POST' }).catch(() => undefined);
   process.exit(0);
 }
@@ -167,40 +287,6 @@ if (portTaken !== null && !dev && !portArg) {
   store.save();
 }
 
-// ───────────── log file (the installed .exe has no console window) ─────────────
-
-if (!dev) {
-  const file = path.join(dataDir(dev), 'wingspeak.log');
-  let size = 0;
-  const start = () => {
-    try {
-      // The lines that led to a problem are worth keeping: the full log goes aside, not away.
-      if (fs.existsSync(file)) fs.renameSync(file, `${file}.1`);
-    } catch {
-      /* locked: started again in place */
-    }
-    try {
-      const head = `WingSpeak ${VERSION} — ${new Date().toISOString()}\n`;
-      fs.writeFileSync(file, head);
-      size = head.length;
-    } catch {
-      /* read-only folder: no log */
-    }
-  };
-  start();
-  const write = (...a: unknown[]) => {
-    const line = a.map((x) => (x instanceof Error ? x.stack : String(x))).join(' ') + '\n';
-    if (size + line.length > LOG_FILE_MAX) start();
-    try {
-      fs.appendFileSync(file, line);
-      size += line.length;
-    } catch {
-      /* ignore */
-    }
-  };
-  console.log = write;
-  console.error = write;
-}
 if (portTaken !== null) console.log(`Port ${portTaken} occupé par une autre application : WingSpeak utilise ${port}`);
 
 // The Run key is the truth (the user may have turned it off in Windows' startup apps).
@@ -441,15 +527,19 @@ let quitting = false;
 function openWindow(hidden = false) {
   if (process.platform !== 'win32') return;
   if (windowProc && windowProc.exitCode === null) {
-    void import('./win32.ts').then((m) => m.focusWindow(WINDOW_TITLE));
+    focusWindow(WINDOW_TITLE);
     return;
   }
   // While developing, the page comes from Vite (which forwards /ws to this server).
   const origin = dev ? 'http://127.0.0.1:5173' : `http://127.0.0.1:${port}`;
   const url = `${origin}/?launcher=${launcherToken}`;
   const flags = [...(hidden ? ['--hidden'] : []), ...(store.data.settings.trayMinimize ? [] : ['--no-tray-minimize'])];
+  // The window watches this process: if the server dies, it says so instead of showing a dead page.
+  flags.push(`--server-pid=${process.pid}`);
   const cmd = compiled ? [process.execPath, '--window', url, ...flags] : [process.execPath, Bun.main, '--window', url, ...flags];
-  const proc = Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+  // Detached: otherwise Windows kills it with this process (Bun's job object), silently; detached,
+  // it outlives a server that dies and tells the user. A normal quit still closes it (shutdown).
+  const proc = Bun.spawn(cmd, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true });
   windowProc = proc;
   void proc.exited.then(() => {
     if (windowProc !== proc) return; // replaced (the port moved): not a request to quit
@@ -497,6 +587,7 @@ console.log(`  données : ${store.path}`);
 if ((!dev && !args.includes('--no-window')) || args.includes('--launcher')) {
   openWindow(args.includes('--startup') && store.data.settings.startMinimized);
 }
+started = true;
 
 function shutdown() {
   if (quitting) return;
