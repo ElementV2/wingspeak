@@ -1,5 +1,8 @@
 import type { Person, Strip } from '../../shared/types.ts';
-import { Select, byName, type SelectOption } from './ui.tsx';
+import { byName } from './format.ts';
+import type { SelectOption } from './ui.tsx';
+
+// The console's strips as the interface reads them. Pure functions (no React): tested in test/web.test.ts.
 
 /** The console's strips by id, and who uses each one (as mic or as ear). */
 export interface StripIndex {
@@ -51,39 +54,6 @@ export function routeLabel(kind: 'mic' | 'ear', id: string | null, strip: Strip 
 /** The same, spelled out (tooltips): "Micro : Ch 3". */
 export function routeText(kind: 'mic' | 'ear', id: string | null, strip: Strip | undefined): string {
   return id ? `${WORD[kind]} : ${routeLabel(kind, id, strip)}` : NONE[kind];
-}
-
-/**
- * The two rows that choose a person's mic and ear, the same wherever a person is set up (arriving,
- * one's own settings, the régie creating someone). Rows of a .group; `width` is the lists' size class.
- */
-export function StripFields({ mic, ear, onMic, onEar, index, self, lockTaken, labels, none, width = 'wide', autoFocus }: {
-  mic: string | null;
-  ear: string | null;
-  onMic: (id: string | null) => void;
-  onEar: (id: string | null) => void;
-  index: StripIndex;
-  self?: string;
-  lockTaken: boolean;
-  labels: [string, string];
-  none: [string, string];
-  width?: 'wide' | 'wider';
-  autoFocus?: boolean;
-}) {
-  return (
-    <>
-      <div className="row">
-        <span className="grow">{labels[0]}</span>
-        <Select className={`boxed ${width}`} autoFocus={autoFocus} value={mic ?? ''} label={labels[0]} onChange={(v) => onMic(v || null)}
-          options={stripOptions({ kind: 'mic', index, self, none: none[0], lockTaken })} />
-      </div>
-      <div className="row">
-        <span className="grow">{labels[1]}</span>
-        <Select className={`boxed ${width}`} value={ear ?? ''} label={labels[1]} onChange={(v) => onEar(v || null)}
-          options={stripOptions({ kind: 'ear', index, self, none: none[1], lockTaken })} />
-      </div>
-    </>
-  );
 }
 
 /** A person's mic and ear in one line: "Ch 3 · Bus 3". */

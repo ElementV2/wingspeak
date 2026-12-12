@@ -8,12 +8,20 @@ import { Store, dataDir } from './store.ts';
 import { companionPush, companionRequest } from './companion.ts';
 import { Updater } from './updater.ts';
 import { autostartEnabled, setAutostart } from './autostart.ts';
-import { listInterfaces, resolveNic } from './network.ts';
+import { listInterfaces, resolveNic, sameHost } from './network.ts';
+import { PinGuard } from './pin.ts';
+import { parseClientMsg } from './messages.ts';
+import { errorText } from '../shared/text.ts';
 import { WINDOW_TITLE, openBrowser } from './desktop.ts';
 import pkg from '../../package.json';
 
 const VERSION: string = pkg.version;
 const args = process.argv.slice(2);
+
+// A bug in one handler must never stop the intercom in the middle of a show: it is written to the
+// log and the server keeps running (Bun would otherwise exit).
+process.on('uncaughtException', (e) => console.error('Erreur non prévue :', e));
+process.on('unhandledRejection', (e) => console.error('Promesse rejetée :', e));
 
 // `WingSpeak.exe --window <url>`: this process is only the launcher window (see window.ts).
 if (args[0] === '--window' && args[1]) {
@@ -28,13 +36,19 @@ const compiled = /~BUN|\$bunfs/.test(Bun.main);
 const launcherToken = dev ? 'dev' : crypto.randomUUID(); // fixed while developing, to preview it
 /** Free ports tried after the chosen one when another application has it. */
 const PORT_TRIES = 20;
-/** Past this size the log file starts again (a show can run for days). */
+/** Past this size the log file starts again (a show can run for days); the previous one is kept beside. */
 const LOG_FILE_MAX = 1_000_000;
+/** The largest message a browser may send (the biggest real one, a person update, is well under 1 KB). */
+const WS_MAX_MESSAGE = 64 * 1024;
+/** Wrong régie codes make their address wait (browsers and Stream Deck alike). */
+const pinGuard = new PinGuard();
 
 const store = new Store(dataDir(dev));
 
 interface WsData {
   id: string;
+  /** The device's address: wrong régie codes are counted per address. */
+  ip: string;
 }
 interface Client extends ClientPresence {
   ws: ServerWebSocket<WsData>;
@@ -57,12 +71,13 @@ function fetchHandler(req: Request, srv: Server<WsData>): Response | undefined {
   if (url.pathname === '/ws') {
     // A page from another site open on this PC must not drive the console.
     const origin = req.headers.get('origin');
-    if (!dev && origin && new URL(origin).host !== req.headers.get('host')) return new Response('Interdit', { status: 403 });
-    if (srv.upgrade(req, { data: { id: crypto.randomUUID().slice(0, 8) } })) return;
+    if (!dev && origin !== null && !sameHost(origin, req.headers.get('host'))) return new Response('Interdit', { status: 403 });
+    const ip = srv.requestIP(req)?.address ?? '?';
+    if (srv.upgrade(req, { data: { id: crypto.randomUUID().slice(0, 8), ip } })) return;
     return new Response('WebSocket attendu', { status: 400 });
   }
   if (url.pathname === '/api/health') return Response.json({ app: 'WingSpeak', version: VERSION, console: engine?.driver.info });
-  const companion = engine && companionRequest(engine, req, url);
+  const companion = engine && companionRequest(engine, req, url, srv.requestIP(req)?.address ?? '?', pinGuard);
   if (companion) return companion;
   if (url.pathname === '/api/window' && req.method === 'POST') {
     // A second double click on WingSpeak.exe: show the window of the one already running.
@@ -75,6 +90,7 @@ function fetchHandler(req: Request, srv: Server<WsData>): Response | undefined {
 
 const websocket: WebSocketHandler<WsData> = {
   idleTimeout: 60,
+  maxPayloadLength: WS_MAX_MESSAGE,
   open(ws) {
     clients.set(ws.data.id, {
       ws, id: ws.data.id, name: '', role: 'participant', personId: null, dragging: null,
@@ -84,16 +100,12 @@ const websocket: WebSocketHandler<WsData> = {
   message(ws, raw) {
     const c = clients.get(ws.data.id);
     if (!c) return;
-    let msg: ClientMsg;
-    try {
-      msg = JSON.parse(String(raw)) as ClientMsg;
-    } catch {
-      return; // not JSON: ignored
-    }
+    const msg = parseClientMsg(raw);
+    if (!msg) return; // not a message of ours: ignored
     try {
       onMessage(c, msg);
     } catch (e) {
-      engine.log('error', `Message « ${String((msg as { t?: unknown }).t)} » : ${e instanceof Error ? e.message : String(e)}`);
+      engine.log('error', `Message « ${msg.t} » : ${errorText(e)}`);
     }
   },
   close(ws) {
@@ -162,6 +174,12 @@ if (!dev) {
   let size = 0;
   const start = () => {
     try {
+      // The lines that led to a problem are worth keeping: the full log goes aside, not away.
+      if (fs.existsSync(file)) fs.renameSync(file, `${file}.1`);
+    } catch {
+      /* locked: started again in place */
+    }
+    try {
       const head = `WingSpeak ${VERSION} — ${new Date().toISOString()}\n`;
       fs.writeFileSync(file, head);
       size = head.length;
@@ -219,6 +237,12 @@ function queue(kind: 'state' | 'console' | 'presence') {
 function flushQueued() {
   for (const k of queued) {
     if (k === 'state') {
+      // Someone deleted (or a layout loaded): a browser that was them, or was moving them, is nobody now.
+      for (const c of clients.values()) {
+        if (c.personId !== null && !engine.hasPerson(c.personId)) c.personId = null;
+        if (c.dragging !== null && !engine.hasPerson(c.dragging)) c.dragging = null;
+      }
+      queued.add('presence');
       broadcast({ t: 'state', state: engine.appState() });
       companionPush(engine);
     }
@@ -238,6 +262,22 @@ function presence(): ClientPresence[] {
 
 function roleOf(c: Client): Role {
   return c.launcher ? 'regie' : c.participant ? 'participant' : engine.roleFor(c.pin);
+}
+
+/**
+ * The role a hello asks for. A code is compared only through the guard: past a few wrong codes, the
+ * device must wait before trying again (and even the right code is refused meanwhile).
+ */
+function helloRole(c: Client): Role {
+  const want = engine.data.settings.pin;
+  if (c.launcher || c.participant || !want) return roleOf(c);
+  if (!c.pin) return 'participant';
+  const r = pinGuard.check(c.ws.data.ip, c.pin, want);
+  if (r === 'locked') {
+    const s = Math.ceil(pinGuard.waitFor(c.ws.data.ip) / 1000);
+    send(c, { t: 'toast', kind: 'error', text: `Trop de codes faux : réessayez dans ${s} s` });
+  }
+  return r === 'ok' ? 'regie' : 'participant';
 }
 
 /** Everything a browser needs after its hello (or after its role changed). */
@@ -270,8 +310,8 @@ function onMessage(c: Client, msg: ClientMsg) {
     c.name = c.launcher ? 'Lanceur' : String(msg.name || 'Invité').slice(0, NAME_MAX);
     c.pin = typeof msg.pin === 'string' ? msg.pin : '';
     c.participant = !!msg.participant;
-    c.role = roleOf(c);
-    c.personId = !c.launcher && typeof msg.personId === 'string' && engine.data.persons[msg.personId] ? msg.personId : null;
+    c.role = helloRole(c);
+    c.personId = !c.launcher && engine.hasPerson(msg.personId) ? msg.personId : null;
     // A wrong régie code answers a second later: guessing it by trying every code takes forever.
     if (c.pin && c.role !== 'regie' && !c.participant) setTimeout(() => clients.has(c.id) && welcome(c), 1000);
     else welcome(c);
@@ -280,11 +320,11 @@ function onMessage(c: Client, msg: ClientMsg) {
   if (!c.hello) return;
   switch (msg.t) {
     case 'claim':
-      c.personId = typeof msg.personId === 'string' && engine.data.persons[msg.personId] ? msg.personId : null;
+      c.personId = engine.hasPerson(msg.personId) ? msg.personId : null;
       queue('presence');
       return;
     case 'drag':
-      c.dragging = typeof msg.personId === 'string' && engine.data.persons[msg.personId] ? msg.personId : null;
+      c.dragging = engine.hasPerson(msg.personId) ? msg.personId : null;
       queue('presence');
       return;
     case 'log.subscribe':
@@ -323,7 +363,7 @@ function onMessage(c: Client, msg: ClientMsg) {
       queue('presence');
     }
   } catch (e) {
-    const text = e instanceof Error ? e.message : String(e);
+    const text = errorText(e);
     send(c, { t: 'toast', kind: 'error', text });
     if (!(e instanceof PermissionError)) engine.log('error', text);
     return;

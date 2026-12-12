@@ -69,8 +69,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 [Run]
 ; installed by hand: offer to start it
 Filename: "{app}\WingSpeak.exe"; Description: "{cm:LaunchProgram,WingSpeak}"; Flags: nowait postinstall skipifsilent
-; update started by the application: start it again
-Filename: "{app}\{code:RelaunchName}"; Flags: nowait; Check: ShouldRelaunch
+; update started by the application: start it again, as the user who ran it (never elevated)
+Filename: "{app}\{code:RelaunchName}"; Flags: nowait runasoriginaluser; Check: ShouldRelaunch
 
 [UninstallDelete]
 ; this machine's own files (WebView2 profile, its DLL, window preferences); the app's data in %APPDATA% stays

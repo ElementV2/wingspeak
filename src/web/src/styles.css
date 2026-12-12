@@ -1067,6 +1067,14 @@ body.dragging .rooms-area, body.dragging .strips { overflow: hidden; }
   .section-head .head-actions .btn { flex: 1 1 0; }
 }
 
+/* A finger is wider than a mouse: on touch screens the small controls take presses from further
+   around them (about 40 px), without changing how anything looks or where it sits. */
+@media (pointer: coarse) {
+  .iconbtn, .mute, .toggle { position: relative; }
+  .iconbtn::before, .mute::before, .toggle::before { content: ''; position: absolute; inset: -8px -4px; }
+  .slider::before { content: ''; position: absolute; inset: -10px 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   /* Not a motion, a colour that fades: the proof a drop worked stays. */

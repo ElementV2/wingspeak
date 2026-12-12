@@ -2,8 +2,9 @@ import { memo, useMemo, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import type { Strip } from '../../shared/types.ts';
 import { send } from './api.ts';
-import type { StripIndex } from './strips.tsx';
-import { Icon, Segmented } from './ui.tsx';
+import { matches } from '../../shared/text.ts';
+import type { StripIndex } from './strips.ts';
+import { Icon, SearchField, Segmented } from './ui.tsx';
 
 /** The console's inputs and outputs, to drag onto people or into rooms. Régie only. */
 export function Sidebar({ sources, mixes, strips }: { sources: Strip[]; mixes: Strip[]; strips: StripIndex }) {
@@ -11,12 +12,9 @@ export function Sidebar({ sources, mixes, strips }: { sources: Strip[]; mixes: S
   const anyNamed = sources.some((s) => s.name) || mixes.some((s) => s.name);
   const [filter, setFilter] = useState<'named' | 'all'>('named');
   const showAll = filter === 'all' || !anyNamed;
-  const match = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (s: Strip) =>
-      (showAll || !!s.name || strips.owner.has(s.id)) &&
-      (!q || s.name.toLowerCase().includes(q) || s.label.toLowerCase().includes(q));
-  }, [query, showAll, strips.owner]);
+  const match = useMemo(() => (s: Strip) =>
+    (showAll || !!s.name || strips.owner.has(s.id)) && matches(query, s.name, s.label, strips.owner.get(s.id)?.name ?? ''),
+  [query, showAll, strips.owner]);
   const src = sources.filter(match);
   const mix = mixes.filter(match);
 
@@ -28,10 +26,7 @@ export function Sidebar({ sources, mixes, strips }: { sources: Strip[]; mixes: S
           <Segmented small label="Voies affichées" value={filter} onChange={setFilter} options={[['named', 'Nommées'], ['all', 'Toutes']]} />
         )}
       </div>
-      <div className="search">
-        <Icon name="search" size={13} />
-        <input className="field" placeholder="Rechercher une voie" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Rechercher une voie" />
-      </div>
+      <SearchField label="Rechercher une voie" value={query} onChange={setQuery} />
       <div className="strips">
         <div className="section-title">Micros et sources <span className="count">{src.length}</span></div>
         {src.map((s) => <StripItem key={s.id} strip={s} owner={strips.owner.get(s.id)?.name} />)}

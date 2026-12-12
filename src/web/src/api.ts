@@ -55,7 +55,10 @@ const ID_KEY = 'wingspeak.identity';
 function loadIdentity(): Identity | null {
   try {
     const v = JSON.parse(localStorage.getItem(ID_KEY) || 'null');
-    return v && typeof v.name === 'string' ? { name: v.name, pin: v.pin ?? '', personId: v.personId ?? null, participant: !!v.participant } : null;
+    // A stored value from another version, or edited by hand: only well-formed fields are kept.
+    return v && typeof v.name === 'string'
+      ? { name: v.name, pin: typeof v.pin === 'string' ? v.pin : '', personId: typeof v.personId === 'string' ? v.personId : null, participant: !!v.participant }
+      : null;
   } catch {
     return null;
   }
@@ -112,7 +115,16 @@ function connect() {
     retry = 400;
     hello();
   };
-  sock.onmessage = (e) => onMessage(JSON.parse(e.data) as ServerMsg);
+  sock.onmessage = (e) => {
+    // One bad message must not stop the page from taking the next ones.
+    let m: ServerMsg;
+    try {
+      m = JSON.parse(String(e.data)) as ServerMsg;
+    } catch {
+      return;
+    }
+    onMessage(m);
+  };
   sock.onclose = () => {
     if (ws !== sock) return;
     set({ connected: false });
@@ -132,8 +144,10 @@ function hello() {
   if (wantsLog) rawSend({ t: 'log.subscribe', on: true });
 }
 
-function rawSend(m: ClientMsg) {
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+function rawSend(m: ClientMsg): boolean {
+  if (ws?.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify(m));
+  return true;
 }
 
 let toastId = 0;
@@ -143,9 +157,11 @@ export function toast(kind: Toast['kind'], text: string) {
   setTimeout(() => set({ toasts: snap.toasts.filter((x) => x.id !== t.id) }), kind === 'error' ? 5000 : 3000);
 }
 
-/** Copies an address for the user to paste elsewhere, and says whether it worked. */
-export function copyAddress(text: string) {
-  navigator.clipboard?.writeText(text).then(() => toast('info', 'Adresse copiée'), () => toast('error', 'Copie impossible'));
+/** Copies text for the user to paste elsewhere, and says whether it worked. */
+export function copyText(text: string, done = 'Copié') {
+  // No clipboard API on a page served over plain http to another machine: said, not silently ignored.
+  if (!navigator.clipboard) return toast('error', 'Copie impossible ici : sélectionnez le texte et copiez-le');
+  navigator.clipboard.writeText(text).then(() => toast('info', done), () => toast('error', 'Copie impossible'));
 }
 
 function onMessage(m: ServerMsg) {
@@ -157,7 +173,11 @@ function onMessage(m: ServerMsg) {
         return;
       }
       set({ connected: true, everConnected: true, clientId: m.clientId, role: m.role });
-      if (!LAUNCHER_TOKEN && identity?.pin && m.role !== 'regie') toast('error', 'Code régie incorrect');
+      if (!LAUNCHER_TOKEN && identity?.pin && m.role !== 'regie') {
+        // Forgotten at once: sent again at every reconnection, a wrong code would make this device wait.
+        toast('error', 'Code régie incorrect');
+        patchIdentity({ pin: '' });
+      }
       return;
     case 'state': {
       // The person this browser claimed may have been deleted.
@@ -207,8 +227,16 @@ export function start() {
   connect();
 }
 
+/** When a click could not reach the server, the last time it was said (once is enough per moment). */
+let toldOffline = 0;
+
+/** A change asked by the user: if the server cannot be reached, they are told it did not happen. */
 export function send(m: ClientMsg) {
-  rawSend(m);
+  if (rawSend(m) || m.t === 'drag') return;
+  const now = Date.now();
+  if (now - toldOffline < 4000) return;
+  toldOffline = now;
+  toast('error', 'Serveur injoignable : le changement n’a pas été envoyé');
 }
 
 // ───────────── actions used from several places ─────────────
@@ -247,7 +275,11 @@ export function setIdentity(id: Identity) {
   const changedAuth = !identity || identity.pin !== id.pin || identity.name !== id.name || !!identity.participant !== !!id.participant;
   const changedPerson = identity?.personId !== id.personId;
   identity = id;
-  localStorage.setItem(ID_KEY, JSON.stringify(id));
+  try {
+    localStorage.setItem(ID_KEY, JSON.stringify(id));
+  } catch {
+    // Private browsing or storage full: the identity holds for this visit only.
+  }
   if (changedAuth) hello();
   else if (changedPerson) rawSend({ t: 'claim', personId: id.personId });
   for (const l of listeners) l();

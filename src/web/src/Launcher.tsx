@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { APP_VERSION, copyAddress, send, updateSettings, useSnap } from './api.ts';
+import { plural } from '../../shared/text.ts';
+import { APP_VERSION, copyText, send, updateSettings, useSnap } from './api.ts';
+import { consoleModel, consoleStatus } from './format.ts';
 import { AccessTab, ConsoleTab, LogTab, PresetsTab, RoutingTab } from './Settings.tsx';
 import { UpdateBanner, UpdatePanel } from './Update.tsx';
-import { Connecting, Icon, Notices, Select, ServerLost, Sheet, Toasts, Toggle, consoleModel, consoleStatus, useLasting, type IconName } from './ui.tsx';
+import { Connecting, Icon, Notices, RowChevron, Select, ServerLost, SettingRow, Sheet, Toasts, ToggleRow, useLasting, type IconName } from './ui.tsx';
 
 // Functions the native window exposes to this page (window.ts). Absent in a normal browser.
 declare global {
@@ -118,7 +120,7 @@ function QuitSheet({ onClose }: { onClose: () => void }) {
     >
       <p className="message">
         {people
-          ? `${people} personne${people > 1 ? 's' : ''} connectée${people > 1 ? 's' : ''} perdr${people > 1 ? 'ont' : 'a'} l’interface.`
+          ? `${plural(people, 'personne')} connectée${people > 1 ? 's' : ''} perdr${people > 1 ? 'ont' : 'a'} l’interface.`
           : 'Plus personne ne pourra changer les groupes.'}{' '}
         La console garde ses réglages : les écoutes restent comme elles sont.
       </p>
@@ -131,19 +133,10 @@ function AppOptions() {
   const s = useSnap((x) => x.state!.settings);
   return (
     <div className="group">
-      <div className="row">
-        <span className="grow">Lancer WingSpeak au démarrage de Windows</span>
-        <Toggle label="Lancer WingSpeak au démarrage de Windows" on={s.autostart} onChange={(autostart) => updateSettings({ autostart })} />
-      </div>
-      <div className={`row indent${s.autostart ? '' : ' off'}`}>
-        <span className="grow">Démarrer réduit dans la zone de notification</span>
-        <Toggle label="Démarrer réduit dans la zone de notification" on={s.startMinimized} disabled={!s.autostart}
-          onChange={(startMinimized) => updateSettings({ startMinimized })} />
-      </div>
-      <div className="row">
-        <span className="grow">Réduire la fenêtre dans la zone de notification</span>
-        <Toggle label="Réduire la fenêtre dans la zone de notification" on={s.trayMinimize} onChange={(trayMinimize) => updateSettings({ trayMinimize })} />
-      </div>
+      <ToggleRow label="Lancer WingSpeak au démarrage de Windows" on={s.autostart} onChange={(autostart) => updateSettings({ autostart })} />
+      <ToggleRow className={`indent${s.autostart ? '' : ' off'}`} label="Démarrer réduit dans la zone de notification" on={s.startMinimized}
+        disabled={!s.autostart} onChange={(startMinimized) => updateSettings({ startMinimized })} />
+      <ToggleRow label="Réduire la fenêtre dans la zone de notification" on={s.trayMinimize} onChange={(trayMinimize) => updateSettings({ trayMinimize })} />
     </div>
   );
 }
@@ -163,16 +156,14 @@ function PortRow() {
     setText(null);
   };
   return (
-    <div className="row">
-      <span className="ico"><Icon name="plug" size={15} /></span>
-      <span className="grow">Port</span>
+    <SettingRow icon="plug" label="Port" hint={valid ? undefined : <span className="error-text">Un nombre entre 1024 et 65535</span>}>
       <span className="row-end">
         <input className={`field tnum${valid ? '' : ' invalid'}`} inputMode="numeric" maxLength={5} aria-label="Port"
           aria-invalid={!valid} value={value} onChange={(e) => setText(e.target.value.replace(/\D/g, ''))}
           onKeyDown={(e) => e.key === 'Enter' && apply()} />
         <button type="button" className="btn small" disabled={!valid || n === port} onClick={apply}>Appliquer</button>
       </span>
-    </div>
+    </SettingRow>
   );
 }
 
@@ -207,12 +198,12 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
           <span className="grow">Console</span>
           <span className={`dot ${status.dot}`} />
           <span className="secondary trail">{consoleModel(info)}{info.kind !== 'sim' && info.ip ? ` · ${info.ip}` : ''} · {status.text}</span>
-          <Icon name="chevron" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />
+          <RowChevron />
         </button>
         <div className="row">
           <span className="ico"><Icon name="person" size={15} /></span>
           <span className="grow">Personnes et groupes</span>
-          <span className="secondary tnum trail">{people} personne{people > 1 ? 's' : ''} · {state.rooms.length} groupe{state.rooms.length > 1 ? 's' : ''}</span>
+          <span className="secondary tnum trail">{plural(people, 'personne')} · {plural(state.rooms.length, 'groupe')}</span>
           <span className="chev-spacer" />
         </div>
         <div className="row">
@@ -225,32 +216,28 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
           <span className="ico"><Icon name="lock" size={15} /></span>
           <span className="grow">Code régie</span>
           <span className="secondary trail">{state.settings.hasPin ? 'Activé' : 'Aucun'}</span>
-          <Icon name="chevron" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />
+          <RowChevron />
         </button>
       </div>
 
       <section className="section">
         <div className="section-title">Réseau</div>
         <div className="group">
-          <div className="row">
-            <span className="ico"><Icon name="globe" size={15} /></span>
-            <span className="grow">Carte réseau</span>
+          <SettingRow icon="globe" label="Carte réseau">
             <Select className="boxed wide" value={nicValue} label="Carte réseau" onChange={(nic) => updateSettings({ nic })}
               options={[
                 { value: '', label: 'Automatique', detail: 'toutes' },
                 ...interfaces.map((n) => ({ value: n.name, label: n.name, detail: n.address })),
                 ...(nicMissing ? [{ value: state.settings.nic, label: state.settings.nic, detail: 'déconnectée' }] : []),
               ]} />
-          </div>
+          </SettingRow>
           <PortRow />
-          <div className="row">
-            <span className="ico"><Icon name="link" size={15} /></span>
-            <span className="grow">Adresse à partager</span>
+          <SettingRow icon="link" label="Adresse à partager">
             <span className="row-end">
               <span className="row-end-text secondary tnum selectable">{url ? url.replace('http://', '') : 'Aucun réseau'}</span>
-              <button type="button" className="btn small" onClick={() => copyAddress(url)} disabled={!url}><Icon name="copy" size={12} /> Copier</button>
+              <button type="button" className="btn small" onClick={() => copyText(url, 'Adresse copiée')} disabled={!url}><Icon name="copy" size={12} /> Copier</button>
             </span>
-          </div>
+          </SettingRow>
         </div>
         <p className="note">
           {portTaken !== null && <>Le port {portTaken} est utilisé par une autre application : WingSpeak a pris le {port}. </>}

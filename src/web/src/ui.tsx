@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { MIN_DB, NAME_MAX, type ConsoleInfo } from '../../shared/types.ts';
+import { MIN_DB, NAME_MAX } from '../../shared/types.ts';
 import { useSnap } from './api.ts';
+import { fmtDb } from './format.ts';
 
 // ───────────── icons (SF Symbols–like strokes) ─────────────
 
@@ -50,49 +51,6 @@ export function Icon({ name, size = 16, stroke = 1.8, style }: { name: IconName;
   );
 }
 
-// ───────────── formatting ─────────────
-
-const nf1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-export function fmtDb(db: number | null | undefined): string {
-  if (db === null || db === undefined) return '—';
-  if (db <= -90) return '−∞ dB';
-  const v = nf1.format(Math.abs(db) < 0.05 ? 0 : db).replace('-', '−');
-  return `${db > 0.05 ? '+' : ''}${v} dB`;
-}
-
-/** Names sorted as one reads them: accents ignored, "Cadreur 2" before "Cadreur 10". */
-export const byName = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
-
-export const fmtDateTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
-export const fmtClock = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
-/** The console's model as shown everywhere, even before it answered. */
-export function consoleModel(info: ConsoleInfo): string {
-  return info.model || (info.kind === 'wing' ? 'WING' : info.kind === 'x32' ? 'X32 / M32' : info.kind === 'xair' ? 'XR / MR' : 'Simulateur');
-}
-
-/** The console's state as shown everywhere: a coloured dot and a word. */
-export function consoleStatus(info: ConsoleInfo): { dot: string; text: string } {
-  switch (info.status) {
-    case 'online':
-      return info.ready ? { dot: 'green', text: 'En ligne' } : { dot: 'yellow pulse', text: 'Lecture de la console…' };
-    case 'connecting':
-      return { dot: 'yellow pulse', text: 'Connexion…' };
-    case 'lost':
-      return { dot: 'red pulse', text: 'Injoignable' };
-    default:
-      return { dot: 'gray', text: info.error ?? 'Non connectée' };
-  }
-}
-
-export function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return '?';
-  const a = parts[0]![0] ?? '';
-  const b = parts.length > 1 ? parts[parts.length - 1]![0] ?? '' : parts[0]![1] ?? '';
-  return (a + b).toUpperCase();
-}
-
 // ───────────── controls ─────────────
 
 export function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
@@ -108,7 +66,7 @@ const KNOB = 20;
 /**
  * The FluxOMT slider. The value lives here while dragging and goes out at most every 40 ms,
  * then once more on release, so a fader drag stays smooth without flooding the console.
- * Keyboard: ← → ↑ ↓ (Shift: 6 dB), Home, End; double click: 0 dB.
+ * Keyboard: ← → ↑ ↓ (Shift: 6 dB), Page ↑ ↓ (6 dB), Home, End; double click: 0 dB.
  */
 function Slider({ value, min, max, onChange, disabled, label, curve = 'linear', format }: {
   value: number;
@@ -205,6 +163,8 @@ function Slider({ value, min, max, onChange, disabled, label, curve = 'linear', 
         let next: number;
         if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = shown + step;
         else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = shown - step;
+        else if (e.key === 'PageUp') next = shown + 6;
+        else if (e.key === 'PageDown') next = shown - 6;
         else if (e.key === 'Home') next = min;
         else if (e.key === 'End') next = max;
         else return;
@@ -313,16 +273,31 @@ const layers: object[] = [];
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
 
+/** The open layers and what had the focus when each one opened. */
+const openers: { layer: RefObject<HTMLElement | null>; before: HTMLElement | null }[] = [];
+
 /**
  * Focus goes back where it was when the layer opened (the button that opened it), unless what the
- * layer did already put it somewhere else ("Renommer…" opens a field: the field keeps it).
+ * layer did already put it somewhere else ("Renommer…" opens a field: the field keeps it). A layer
+ * opened from another one (a sheet from a menu item) gives it back to what opened that one.
  */
 function useFocusReturn(layer: RefObject<HTMLElement | null>) {
+  // Taken while drawing, before anything in the new layer could take the focus (autoFocus).
+  const [before] = useState(() => {
+    let el = document.activeElement as HTMLElement | null;
+    for (let k = openers.length - 1; k >= 0; k--) if (el && openers[k]!.layer.current?.contains(el)) el = openers[k]!.before;
+    return el;
+  });
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+    const me = { layer, before };
+    openers.push(me);
+    const el = layer.current;
     return () => {
+      openers.splice(openers.indexOf(me), 1);
+      // Still in the page: not really closed (React's development double run).
+      if (el?.isConnected) return;
       const now = document.activeElement;
-      const stillHere = !now || now === document.body || !!layer.current?.contains(now);
+      const stillHere = !now || now === document.body || !!el?.contains(now);
       if (stillHere && before?.isConnected) before.focus();
     };
   }, []);
@@ -689,6 +664,118 @@ export function NameRow({ value, onChange, placeholder, label = 'Nom', optional,
   );
 }
 
+/**
+ * A settings row: its label (and a hint under it) on the left, its control on the right. Every
+ * settings panel (Options, the launcher) is made of these.
+ */
+export function SettingRow({ label, hint, icon, children, className }: {
+  label: ReactNode;
+  hint?: ReactNode;
+  /** A small icon before the label (the launcher's rows). */
+  icon?: IconName;
+  children?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`row${className ? ` ${className}` : ''}`}>
+      {icon && <span className="ico"><Icon name={icon} size={15} /></span>}
+      {hint ? (
+        <div className="stack grow">
+          <span>{label}</span>
+          <span className="hint">{hint}</span>
+        </div>
+      ) : (
+        <span className="grow">{label}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** A setting that is on or off: the label also names the switch for screen readers. */
+export function ToggleRow({ label, hint, on, onChange, disabled, className }: {
+  label: string;
+  hint?: ReactNode;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <SettingRow label={label} hint={hint} className={className}>
+      <Toggle label={label} on={on} disabled={disabled} onChange={onChange} />
+    </SettingRow>
+  );
+}
+
+/** The quiet chevron at the end of a row that leads somewhere. */
+export function RowChevron() {
+  return <Icon name="chevron" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />;
+}
+
+/**
+ * Every search field of the app (the console's strips, the people to pick oneself in): a magnifier,
+ * and Escape empties it before it closes anything.
+ */
+export function SearchField({ value, onChange, label, autoFocus }: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="search" role="search">
+      <Icon name="search" size={13} />
+      <input className="field" autoFocus={autoFocus} placeholder={label} value={value} aria-label={label} maxLength={80}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || !value) return;
+          e.stopPropagation();
+          onChange('');
+        }} />
+    </div>
+  );
+}
+
+// ───────────── confirmations ─────────────
+
+export interface Confirmation {
+  title: string;
+  text: ReactNode;
+  /** The words of the button that does it ("Supprimer", "Charger"). */
+  confirm: string;
+  /** Something that cannot be undone: a red button, and the keyboard starts on « Annuler ». */
+  danger?: boolean;
+  onConfirm: () => void;
+}
+
+/** The one "are you sure?" of the app, as a macOS alert. */
+export function ConfirmSheet({ title, text, confirm, danger, onConfirm, onClose }: Confirmation & { onClose: () => void }) {
+  return (
+    <Sheet title={title} narrow onClose={onClose} footer={
+      <>
+        <button type="button" className="btn" autoFocus={danger} onClick={onClose}>Annuler</button>
+        <button type="button" className={`btn ${danger ? 'danger' : 'primary'}`} autoFocus={!danger}
+          onClick={() => { onClose(); onConfirm(); }}>{confirm}</button>
+      </>
+    }>
+      {typeof text === 'string' ? <p className="message">{text}</p> : text}
+    </Sheet>
+  );
+}
+
+/**
+ * Asking before doing something that cannot be undone, from anywhere (a menu item, a button):
+ * `ask(confirmation)` opens the sheet, `sheet` is where it is drawn.
+ */
+export function useConfirm(): { ask: (c: Confirmation) => void; sheet: ReactNode } {
+  const [pending, setPending] = useState<Confirmation | null>(null);
+  return {
+    ask: setPending,
+    sheet: pending && <ConfirmSheet {...pending} onClose={() => setPending(null)} />,
+  };
+}
+
 // ───────────── text, notices, toasts ─────────────
 
 /**
@@ -773,10 +860,11 @@ export function Connecting({ text, size = 48 }: { text: string; size?: number })
 /** The short messages at the bottom; errors are announced at once. */
 export function Toasts() {
   const toasts = useSnap((s) => s.toasts);
+  // The region is always in the page, so screen readers announce what comes into it.
   return (
-    <div className="toasts">
+    <div className="toasts" aria-live="polite" aria-relevant="additions">
       {toasts.map((t) => (
-        <div key={t.id} className="toast" role={t.kind === 'error' ? 'alert' : 'status'}>
+        <div key={t.id} className="toast" role={t.kind === 'error' ? 'alert' : undefined}>
           <span className={`dot ${t.kind === 'error' ? 'red' : 'green'}`} />
           {t.text}
         </div>

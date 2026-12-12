@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pkg from '../package.json';
+import { COMPANION_MODULE_PATH } from '../src/shared/ports.ts';
 
 const version: string = pkg.version;
 const root = path.resolve(import.meta.dir, '..');
@@ -53,7 +54,7 @@ function embedWeb() {
  * Marks the exe as a windowed program (PE subsystem 2) rather than a console one (3): Windows then
  * opens no empty terminal next to WingSpeak. Bun's --windows-hide-console does not always do it.
  */
-export function setWindowsGui(file: string) {
+function setWindowsGui(file: string) {
   const fd = fs.openSync(file, 'r+');
   try {
     const head = Buffer.alloc(4096);
@@ -73,7 +74,7 @@ export function setWindowsGui(file: string) {
 }
 
 /** Where the interface offers the Companion module (companion-module/) for download. */
-export const COMPANION_MODULE_FILE = 'companion/wingspeak-companion.tgz';
+const COMPANION_MODULE_FILE = COMPANION_MODULE_PATH.slice(1);
 
 /** The Companion module, packaged by Bitfocus' tools (Node), among the web files: the app hands it out. */
 async function packCompanionModule() {

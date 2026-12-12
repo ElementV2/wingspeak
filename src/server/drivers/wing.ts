@@ -1,4 +1,4 @@
-import { clampDb, type Strip, type StripKind } from '../../shared/types.ts';
+import { MIN_DB, clampDb, type Strip, type StripKind } from '../../shared/types.ts';
 import { WING_COLORS } from '../../shared/colors.ts';
 import { f, i, numArg, s, strArg, type OscArg, type OscMessage } from '../osc.ts';
 import { makeStrip, type DriverHost, type DriverOptions } from './driver.ts';
@@ -120,7 +120,8 @@ export class WingDriver extends OscDriver {
         case 'col': { const n = colourNumber(m.args); if (n !== undefined) this.patchStrip(st, { color: WING_COLORS[n] ?? null }); break; }
         case 'mute': { const n = argNum(m.args); if (n !== undefined) this.patchStrip(st, { muted: n >= 0.5 }); break; }
         case 'busmono': { const n = argNum(m.args); if (n !== undefined) this.patchStrip(st, { stereo: n < 0.5 }); break; }
-        case 'fdr': { const n = argNum(m.args); if (n !== undefined) this.patchStrip(st, { faderDb: n }); break; }
+        // Only an ear's fader is shown (its volume); a channel fader moved at the desk is nobody's business here.
+        case 'fdr': { const n = argNum(m.args); if (n !== undefined && st?.kind !== 'ch' && st?.kind !== 'aux') this.patchStrip(st, { faderDb: n }); break; }
         default: { const v = strArg(m.args); if (v) this.patchStrip(st, { stereo: v !== 'M' }); }
       }
     }
@@ -132,7 +133,7 @@ export class WingDriver extends OscDriver {
 
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {
     const p = this.sendPath(src, mix);
-    const v = clampDb(db);
+    const v = wingLevel(db);
     this.write(`${p}/lvl`, [f(v)]);
     this.write(`${p}/on`, [i(on ? 1 : 0)]);
     this.noteWritten(src.id, mix.id, on, v);
@@ -145,7 +146,7 @@ export class WingDriver extends OscDriver {
   }
 
   setMixFader(mix: Strip, db: number) {
-    const v = clampDb(db);
+    const v = wingLevel(db);
     this.write(`${this.base(mix)}/fdr`, [f(v)]);
     this.patchStrip(mix, { faderDb: v });
   }
@@ -153,6 +154,20 @@ export class WingDriver extends OscDriver {
   prepareSend(src: Strip, mix: Strip) {
     this.write(`${this.sendPath(src, mix)}/mode`, [s('PRE')]);
   }
+
+  /** The WING reads every level at or under −90 dB back as −oo: those are all the same level. */
+  sameLevel(a: number, b: number): boolean {
+    return (a <= WING_FLOOR_DB && b <= WING_FLOOR_DB) || Math.abs(a - b) <= 0.5;
+  }
+}
+
+/** At or under this, a WING level is −oo. */
+const WING_FLOOR_DB = -90;
+
+/** A level as the WING will report it back: −oo (MIN_DB) at or under −90 dB. */
+export function wingLevel(db: number): number {
+  const v = clampDb(db);
+  return v <= WING_FLOOR_DB ? MIN_DB : v;
 }
 
 /**

@@ -3,10 +3,10 @@ import { LISTEN_MUTE_DB, MIN_DB, NAME_MAX, type AppState, type Person, type Room
 import { hears, roomIndex } from '../../shared/hearing.ts';
 import { movePerson, patchIdentity, updatePerson } from './api.ts';
 import { setListen, setSelfMonitor, toggleEar, toggleMic } from './audio.ts';
-import { EarVolumeRow, LevelSlider, SelfMonitorRow } from './Controls.tsx';
+import { EarVolumeRow, LevelSlider, SelfMonitorRow, StripFields } from './Controls.tsx';
 import { Avatar } from './Person.tsx';
-import { StripFields, personOptions, routeLabel, routeText, type StripIndex } from './strips.tsx';
-import { Icon, Mute, Popover, Select, Sheet } from './ui.tsx';
+import { personOptions, routeLabel, routeText, type StripIndex } from './strips.ts';
+import { Icon, Mute, Popover, Select, SettingRow, Sheet } from './ui.tsx';
 
 // The participant's own bar, as on Discord: who I am, where I am, my mic and my ear,
 // two big buttons (mute my mic, mute what I hear) and Réglages for everything else.
@@ -86,16 +86,14 @@ function MySettings({ me, persons, strips, online, onClose }: {
       <section className="section">
         <div className="section-title">Moi</div>
         <div className="group">
-          <div className="row">
-            <span className="grow">Je suis</span>
+          <SettingRow label="Je suis">
             <Select className="boxed wider" value={me.id} label="Je suis" onChange={become} options={personOptions(persons, strips)} />
-          </div>
-          <div className="row">
-            <span className="grow">Nom</span>
+          </SettingRow>
+          <SettingRow label="Nom">
             <input className="field wider" value={name} maxLength={NAME_MAX} aria-label="Nom"
               onChange={(e) => setName(e.target.value)} onBlur={commitName}
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-          </div>
+          </SettingRow>
           <StripFields mic={me.mic} ear={me.ear} onMic={(mic) => update({ mic })} onEar={(ear) => update({ ear })}
             index={strips} self={me.id} lockTaken labels={['Mon micro', 'Mon écoute']} none={['Aucun', 'Aucune']} width="wider" />
         </div>

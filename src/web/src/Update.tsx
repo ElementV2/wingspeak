@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { Settings } from '../../shared/types.ts';
 import { send, updateSettings, useSnap } from './api.ts';
-import { Icon, Toggle, fmtDateTime } from './ui.tsx';
+import { fmtDateTime } from './format.ts';
+import { Icon, SettingRow, ToggleRow } from './ui.tsx';
 
 /** "A new version is out" at the top of the board, for the régie; "updating" for everyone. */
 export function UpdateBanner() {
@@ -71,10 +72,9 @@ export function UpdatePanel({ settings }: { settings: Settings }) {
   return (
     <>
       <div className="group">
-        <div className="row">
-          <span className="grow">Version installée</span>
+        <SettingRow label="Version installée">
           <span className="secondary tnum">{u?.current ?? '—'}</span>
-        </div>
+        </SettingRow>
         <div className="row tall">
           <div className="stack grow">
             <span className={failed ? 'error-text' : undefined}>{u?.stage === 'available' && u.error ? u.error : status}</span>
@@ -93,13 +93,8 @@ export function UpdatePanel({ settings }: { settings: Settings }) {
             <div className="secondary notes">{u.notes}</div>
           </div>
         )}
-        <div className="row">
-          <div className="stack grow">
-            <span>Rechercher au lancement</span>
-            <span className="hint">Regarde les dernières versions publiées sur GitHub à chaque ouverture, puis toutes les 12 heures.</span>
-          </div>
-          <Toggle label="Rechercher au lancement" on={settings.autoUpdate} onChange={(autoUpdate) => updateSettings({ autoUpdate })} />
-        </div>
+        <ToggleRow label="Rechercher au lancement" on={settings.autoUpdate} onChange={(autoUpdate) => updateSettings({ autoUpdate })}
+          hint="Regarde les dernières versions publiées sur GitHub à chaque ouverture, puis toutes les 12 heures." />
       </div>
       <p className="note">
         {u && !u.canInstall

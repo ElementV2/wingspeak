@@ -7,13 +7,15 @@ import { type AppState, type ClientPresence, type ConsoleInfo, type Person, type
 import { PALETTE } from '../../shared/colors.ts';
 import { movePerson, send, updatePerson, useIdentity, useSnap } from './api.ts';
 import { Avatar, PersonRow } from './Person.tsx';
-import { StripFields, buildStripIndex, type StripIndex } from './strips.tsx';
+import { buildStripIndex, type StripIndex } from './strips.ts';
+import { StripFields } from './Controls.tsx';
 import { Settings } from './Settings.tsx';
 import { Join } from './Join.tsx';
 import { Sidebar, StripTag } from './Sidebar.tsx';
 import { UpdateBanner } from './Update.tsx';
 import { MeBar, SelfVolume, UserVolume } from './Me.tsx';
-import { Connecting, FormGroup, Icon, Menu, NameRow, Notices, Select, ServerLost, Sheet, Toasts, byName, consoleModel, consoleStatus, useLasting, type MenuItem } from './ui.tsx';
+import { byName, consoleModel, consoleStatus } from './format.ts';
+import { Connecting, FormGroup, Icon, Menu, NameRow, Notices, Select, ServerLost, SettingRow, Sheet, Toasts, useConfirm, useLasting, type Confirmation, type MenuItem } from './ui.tsx';
 
 type Layout = Record<string, string[]>; // 'lobby' | room id → person ids
 
@@ -166,8 +168,6 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
     return closestCorners(args);
   };
 
-  // Only the régie moves people around; a participant joins a group with "Rejoindre le groupe".
-  const canDrag = (_pid: string) => regie;
 
   // While someone is carried on a phone, the finger moves them, not the page (the drag's own
   // scrolling near the edges still works: it scrolls by script).
@@ -239,7 +239,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   const [personSheet, setPersonSheet] = useState(false);
   const [userVolume, setUserVolume] = useState<{ id: string; x: number; y: number } | null>(null);
   const meIsPerson = !!meId && !!state.persons[meId];
-  const roomProps = { state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, landed, online, onRename: (room: Room) => setRoomSheet({ room }),
+  const roomProps = { state, layout, strips, regie, meId, draggedBy, overPerson, landed, online, onRename: (room: Room) => setRoomSheet({ room }),
     onUserVolume: (id: string, x: number, y: number) => setUserVolume({ id, x, y }) };
 
   const nameOf = (raw: string | number | undefined): string => {
@@ -328,7 +328,7 @@ function Board({ state, sources, mixes, info, regie, meId, connected, onOptions,
   );
 }
 
-function RoomColumn({ room, index, count, state, layout, strips, regie, meId, canDrag, draggedBy, overPerson, landed, online, over, onRename, onUserVolume }: {
+function RoomColumn({ room, index, count, state, layout, strips, regie, meId, draggedBy, overPerson, landed, online, over, onRename, onUserVolume }: {
   room: Room | null;
   index: number;
   count: number;
@@ -337,7 +337,6 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   strips: StripIndex;
   regie: boolean;
   meId: string | null;
-  canDrag: (pid: string) => boolean;
   draggedBy: Map<string, ClientPresence>;
   overPerson: string | null;
   landed: string | null;
@@ -349,6 +348,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
   const key = room?.id ?? 'lobby';
   const { setNodeRef } = useDroppable({ id: `c:${key}` });
   const [menu, setMenu] = useState<DOMRect | null>(null);
+  const confirm = useConfirm();
   // Alphabetical, like a Discord channel ("Cadreur 2" before "Cadreur 10").
   const members = useMemo(() => (layout[key] ?? []).filter((id) => state.persons[id])
     .sort((x, y) => byName.compare(state.persons[x]!.name, state.persons[y]!.name)), [layout, key, state.persons]);
@@ -364,7 +364,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
       ...(index > 0 ? [{ label: 'Déplacer vers la gauche', icon: 'arrowLeft' as const, onClick: () => send({ t: 'room.move', id: room.id, index: index - 1 }) }] : []),
       ...(index < count - 1 ? [{ label: 'Déplacer vers la droite', icon: 'arrowRight' as const, onClick: () => send({ t: 'room.move', id: room.id, index: index + 1 }) }] : []),
       { separator: true },
-      { label: 'Supprimer le groupe', icon: 'trash' as const, danger: true, onClick: () => send({ t: 'room.delete', id: room.id }) },
+      { label: members.length ? 'Supprimer le groupe…' : 'Supprimer le groupe', icon: 'trash' as const, danger: true, onClick: () => deleteRoom(room, members.length, confirm.ask) },
     ] : []),
   ] : [];
   // Like Discord: a double click on a group takes you into it (not on its buttons or settings).
@@ -391,7 +391,8 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
             <PersonRow key={id} person={state.persons[id]!} strips={strips} regie={regie} me={id === meId}
               mine={myself && id !== meId ? myself.listen?.[id] ?? 0 : undefined}
               onContext={myself?.ear && state.persons[id]!.mic ? (x, y) => onUserVolume(id, x, y) : undefined}
-              canDrag={canDrag(id)} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} landed={landed === `p:${id}`} online={online} />
+              // Only the régie moves people around; a participant joins a group with "Rejoindre le groupe".
+              canDrag={regie} draggedBy={draggedBy.get(id)} dropTarget={overPerson === id} landed={landed === `p:${id}`} online={online} />
           ))}
         {/* The next place in the group, to take it: a double click (or Enter) and you are in. */}
         {canJoin && (
@@ -413,6 +414,7 @@ function RoomColumn({ room, index, count, state, layout, strips, regie, meId, ca
         )}
       </div>
       {menu && <Menu anchor={menu} items={items} onClose={() => setMenu(null)} />}
+      {confirm.sheet}
     </section>
   );
 }
@@ -445,15 +447,29 @@ function PersonSheet({ rooms, strips, onClose }: { rooms: Room[]; strips: StripI
         <NameRow value={name} onChange={setName} placeholder={placeholder} autoFocus />
         <StripFields mic={mic} ear={ear} onMic={setMic} onEar={setEar} index={strips} lockTaken={false}
           labels={['Micro', 'Écoute']} none={['Aucun', 'Aucune']} />
-        <div className="row">
-          <span className="grow">Groupe</span>
+        <SettingRow label="Groupe">
           <Select className="boxed wide" value={roomId} label="Groupe" onChange={setRoomId}
             options={[{ value: '', label: 'Hors groupe' }, ...rooms.map((r) => ({ value: r.id, label: r.name }))]} />
-        </div>
+        </SettingRow>
       </FormGroup>
       <p className="note">En arrivant, la personne choisit simplement son nom dans la liste : tout est déjà réglé.</p>
     </Sheet>
   );
+}
+
+/** A group with people in it goes only once confirmed: they would all stop hearing each other. */
+function deleteRoom(room: Room, members: number, ask: (c: Confirmation) => void) {
+  const go = () => send({ t: 'room.delete', id: room.id });
+  if (!members) return go();
+  ask({
+    title: `Supprimer « ${room.name} » ?`,
+    text: members > 1
+      ? `Les ${members} personnes du groupe passent hors groupe et n’entendent plus personne.`
+      : 'La personne du groupe passe hors groupe et n’entend plus personne.',
+    confirm: 'Supprimer',
+    danger: true,
+    onConfirm: go,
+  });
 }
 
 /** Naming a group: when opening one, and from its menu. */

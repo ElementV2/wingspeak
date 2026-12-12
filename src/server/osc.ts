@@ -92,6 +92,9 @@ export function decode(data: Uint8Array): OscMessage | null {
           o += pad4(len);
           break;
         }
+        // True, False, Nil, Impulse carry no bytes: skipped, the arguments after them are still read.
+        case 'T': case 'F': case 'N': case 'I':
+          break;
         default:
           return { address, args }; // unknown tag: stop, keep what was read
       }

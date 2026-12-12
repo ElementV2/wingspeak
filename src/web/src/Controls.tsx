@@ -2,10 +2,12 @@ import { useRef, type ReactNode } from 'react';
 import { MIN_DB, type Person, type Strip } from '../../shared/types.ts';
 import { updatePerson } from './api.ts';
 import { setEarMuted, setEarVolume, setSelfMonitor, toggleEar } from './audio.ts';
-import { DbSlider, Mute, Toggle, fmtDb } from './ui.tsx';
+import { fmtDb } from './format.ts';
+import { stripOptions, type StripIndex } from './strips.ts';
+import { DbSlider, Mute, Select, SettingRow, Toggle } from './ui.tsx';
 
-// The sound controls, drawn once and used wherever they appear (a participant's Réglages, the
-// régie's settings of a person). Every line has the same columns, so they all line up:
+// A person's controls, drawn once and used wherever they appear (a participant's Réglages, the
+// régie's settings of a person, arriving): their strips, and the sound. Every line has the same columns, so they all line up:
 //   label · slider · value · end slot (a switch or a mute, same width)
 
 interface Level {
@@ -94,4 +96,35 @@ export function LevelRow({ label, value, onChange }: { label: string; value: num
 /** A setting that is on or off, its switch in the same column as the others. */
 export function SwitchRow({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
   return <CtlRow label={label} end={<Toggle label={label} on={on} onChange={onChange} />} />;
+}
+
+/**
+ * The two rows that choose a person's mic and ear, the same wherever a person is set up (arriving,
+ * one's own settings, the régie creating someone). Rows of a .group; `width` is the lists' size class.
+ */
+export function StripFields({ mic, ear, onMic, onEar, index, self, lockTaken, labels, none, width = 'wide', autoFocus }: {
+  mic: string | null;
+  ear: string | null;
+  onMic: (id: string | null) => void;
+  onEar: (id: string | null) => void;
+  index: StripIndex;
+  self?: string;
+  lockTaken: boolean;
+  labels: [string, string];
+  none: [string, string];
+  width?: 'wide' | 'wider';
+  autoFocus?: boolean;
+}) {
+  return (
+    <>
+      <SettingRow label={labels[0]}>
+        <Select className={`boxed ${width}`} autoFocus={autoFocus} value={mic ?? ''} label={labels[0]} onChange={(v) => onMic(v || null)}
+          options={stripOptions({ kind: 'mic', index, self, none: none[0], lockTaken })} />
+      </SettingRow>
+      <SettingRow label={labels[1]}>
+        <Select className={`boxed ${width}`} value={ear ?? ''} label={labels[1]} onChange={(v) => onEar(v || null)}
+          options={stripOptions({ kind: 'ear', index, self, none: none[1], lockTaken })} />
+      </SettingRow>
+    </>
+  );
 }

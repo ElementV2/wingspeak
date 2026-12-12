@@ -25,3 +25,15 @@ export function broadcastOf(nic: Pick<NetInterface, 'address' | 'netmask'>): str
   const mask = nic.netmask.split('.').map(Number);
   return ip.map((b, k) => (b & mask[k]!) | (~mask[k]! & 255)).join('.');
 }
+
+/**
+ * Whether a browser's Origin header names the host it asked (a page of WingSpeak itself), and not
+ * another site. A malformed Origin ("null", from a file or a sandbox) is another site.
+ */
+export function sameHost(origin: string, host: string | null): boolean {
+  try {
+    return !!host && new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}

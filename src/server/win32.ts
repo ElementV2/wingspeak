@@ -129,8 +129,6 @@ function openShell() {
   });
 }
 
-const uiLib = u32lib;
-
 export const WM_CLOSE = 0x0010;
 export const WM_SYSCOMMAND = 0x0112;
 export const SC_MINIMIZE = 0xf020;
@@ -141,7 +139,7 @@ export const WM_TRAY = 0x8004; // WM_APP + 4, as FluxOMT
  * swallow it, or null to let the original procedure (webview's) handle it.
  */
 export function subclassWindow(hwnd: Pointer, handler: (msg: number, wp: bigint, lp: bigint) => bigint | null): JSCallback {
-  const u = uiLib();
+  const u = u32lib();
   let previous: Pointer | null = null;
   const cb = new JSCallback(
     (h: Pointer, msg: number, wp: bigint, lp: bigint): bigint => {
@@ -160,11 +158,11 @@ export function subclassWindow(hwnd: Pointer, handler: (msg: number, wp: bigint,
 }
 
 export function registerMessage(name: string): number {
-  return uiLib().RegisterWindowMessageW(ptr(wide(name)));
+  return u32lib().RegisterWindowMessageW(ptr(wide(name)));
 }
 
 export function showWindow(hwnd: Pointer, visible: boolean) {
-  const u = uiLib();
+  const u = u32lib();
   if (!visible) {
     u.ShowWindow(hwnd, 0); // SW_HIDE
     return;
@@ -181,7 +179,7 @@ export class TrayIcon {
   private icon: Pointer | null;
 
   constructor(private hwnd: Pointer, icoPath: string, private tip: string) {
-    const u = uiLib();
+    const u = u32lib();
     const size = u.GetSystemMetrics(49) || 16; // SM_CXSMICON
     this.icon = u.LoadImageW(null, ptr(wide(icoPath)), 1, size, size, 0x10 /* LR_LOADFROMFILE */) as Pointer | null;
   }
@@ -234,7 +232,7 @@ export class TrayIcon {
 
 /** A popup menu at the mouse; returns the chosen id, 0 when dismissed. */
 export function popupMenu(hwnd: Pointer, items: ({ id: number; text: string; default?: boolean } | null)[]): number {
-  const u = uiLib();
+  const u = u32lib();
   const menu = u.CreatePopupMenu() as Pointer;
   for (const it of items) {
     if (!it) u.AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, 0n, null);

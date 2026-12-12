@@ -403,3 +403,68 @@ test('X Air: an XR12 shows its 12 channels and 2 buses even if the firmware answ
   expect(d.topology.sources.map((st) => st.id)).toEqual([...Array.from({ length: 12 }, (_, k) => `ch:${k + 1}`), 'aux:1']);
   expect(d.topology.mixes.map((m) => m.id)).toEqual(['bus:1', 'bus:2']);
 }, 15000);
+
+test('X32 with "keep aligned": a value the console refuses is not written again and again', async () => {
+  const { fake, ctl } = await lossyX32();
+  let d: X32Driver;
+  // Exactly the engine's loop with « Garder la console alignée »: any change of a send, or a write
+  // that did not land, makes it write the wanted value again, unless the driver says it is refused.
+  const want = () => [d.source('ch:2')!, d.mix('bus:6')!] as const;
+  const h: DriverHost = {
+    changed(w) {
+      if ((w === 'sends' || w === 'unapplied') && d.info.ready) {
+        const [src, mix] = want();
+        if (d.getSend(src, mix).on !== true && !d.refuses(src, mix, true, 0)) d.setSend(src, mix, true, 0);
+      }
+    },
+    log() {},
+  };
+  d = start(new X32Driver(h, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' })) as X32Driver;
+  await until(() => d.info.ready);
+  ctl.drop = (a) => a === '/ch/02/mix/06/on';
+  const [src, mix] = want();
+  d.setSend(src, mix, true, 0);
+  await wait(3000);
+  const ons = fake.writes.length;
+  await wait(2000);
+  expect(fake.writes.length).toBe(ons); // settled: nothing written for 2 s
+  expect(d.refuses(src, mix, true, 0)).toBe(true);
+  expect(d.refuses(src, mix, false, 0)).toBe(false); // another value is written as usual
+}, 20000);
+
+test('X Air: a send opened so low it falls on −∞ stays on, and is not written again', async () => {
+  // Sends store 161 positions: what is written is read back rounded.
+  const state = new Map<string, OscArg>();
+  let unapplied = 0;
+  const fake = await fakeConsole((a, args) => {
+    if (a === '/xinfo') return ['/xinfo', [s('127.0.0.1'), s('XR18'), s('XR18'), s('1.22')]];
+    if (a === '/xremote') return null;
+    if (args.length) {
+      const v = args[0]!;
+      state.set(a, a.endsWith('/level') && v.type === 'f' ? f(Math.round(v.value * 160) / 160) : v);
+      return 'set';
+    }
+    const known = state.get(a);
+    if (known) return [a, [known]];
+    if (a.endsWith('/name')) return [a, [s('')]];
+    if (a.endsWith('/color') || /link/.test(a)) return [a, [i(0)]];
+    if (a.endsWith('/mix/on')) return [a, [i(1)]];
+    if (a.endsWith('/level')) return [a, [f(0)]];
+    if (a.endsWith('/fader')) return [a, [f(0.75)]];
+    return null;
+  });
+  const h: DriverHost = { changed(w) { if (w === 'unapplied') unapplied++; }, log() {} };
+  const d = start(new XAirDriver(h, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  await until(() => d.info.ready);
+  const src = d.source('ch:3')!, mix = d.mix('bus:2')!;
+  d.setSend(src, mix, true, -89);
+  expect(d.getSend(src, mix).on).toBe(true);
+  await wait(900); // read back
+  expect(d.getSend(src, mix).on).toBe(true);
+  expect(unapplied).toBe(0);
+  // −12 dB and the next position up are two different levels, both written exactly.
+  d.setSend(src, mix, true, -12);
+  await wait(900);
+  expect(unapplied).toBe(0);
+  expect(d.sameLevel(d.getSend(src, mix).db!, -12)).toBe(true);
+}, 20000);

@@ -3,10 +3,10 @@
 // Every change goes through Engine.handle, like a click in the interface: every screen follows.
 
 import type { Engine } from './engine.ts';
-import type { Person } from '../shared/types.ts';
-
-/** Accents, case and spaces around do not matter in a name typed in Companion. */
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+// Accents, case and spaces around do not matter in a name typed in Companion: names compare folded.
+import { errorText, fold } from '../shared/text.ts';
+import { PinGuard } from './pin.ts';
+import { sameHost } from './network.ts';
 
 /** Words that mean "in no group" in a URL. */
 const NO_ROOM = new Set(['none', 'aucun', 'lobby', '-']);
@@ -23,14 +23,9 @@ export function companionState(engine: Engine): Record<string, NamedState> {
   const out: Record<string, NamedState> = {};
   for (const p of Object.values(persons)) {
     if (Object.hasOwn(out, p.name)) continue; // two people with one name: the first one answers
-    out[p.name] = { muted: p.micMuted, deaf: isDeaf(engine, p), broadcast: p.broadcast, room: roomOf.get(p.id) ?? null };
+    out[p.name] = { muted: p.micMuted, deaf: engine.isDeaf(p), broadcast: p.broadcast, room: roomOf.get(p.id) ?? null };
   }
   return out;
-}
-
-/** Their headphones are cut (the bus is muted on the console): deafened, mic cut with it. */
-function isDeaf(engine: Engine, p: Person): boolean {
-  return !!(p.ear && engine.driver.mix(p.ear)?.muted);
 }
 
 /** What the WingSpeak Companion module reads: ids for its lists, names to show. */
@@ -47,7 +42,7 @@ export interface CompanionInfo {
 
 export function companionInfo(engine: Engine): CompanionInfo {
   const { persons, rooms, lobby } = engine.data;
-  const formerNames = Object.fromEntries(Object.entries(engine.data.formerNames ?? {}).filter(([id]) => !persons[id]));
+  const formerNames = Object.fromEntries(Object.entries(engine.data.formerNames ?? {}).filter(([id]) => !Object.hasOwn(persons, id)));
   const out: CompanionInfo = { persons: [], rooms: rooms.map(({ id, name }) => ({ id, name })), formerNames };
   // In the app's order: groups first, then the people in no group.
   const add = (id: string, room: string | null) => {
@@ -55,7 +50,7 @@ export function companionInfo(engine: Engine): CompanionInfo {
     if (!p) return;
     out.persons.push({
       id, name: p.name, room,
-      muted: p.micMuted, deaf: isDeaf(engine, p), broadcast: p.broadcast,
+      muted: p.micMuted, deaf: engine.isDeaf(p), broadcast: p.broadcast,
       hasMic: !!p.mic, hasEar: !!p.ear,
     });
   };
@@ -115,13 +110,34 @@ function events(engine: Engine): Response {
   return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
 }
 
-/** The answer to /api/companion/…, or null when the path is not ours. */
-export function companionRequest(engine: Engine, req: Request, url: URL): Response | null {
-  if (url.pathname !== '/api/companion' && !url.pathname.startsWith('/api/companion/')) return null;
-  const pin = engine.data.settings.pin;
-  if (pin && url.searchParams.get('pin') !== pin) return fail(401, 'Code régie manquant ou faux (?pin=…)');
+/** One guard for the whole process: an address that guesses codes here waits as in the browser. */
+const defaultGuard = new PinGuard();
 
-  const [action, who, what] = url.pathname.split('/').slice(3).map((s) => decodeURIComponent(s));
+/**
+ * The answer to /api/companion/…, or null when the path is not ours. `from` is the caller's address:
+ * wrong codes from one address make it wait (see pin.ts).
+ */
+export function companionRequest(engine: Engine, req: Request, url: URL, from = 'local', guard = defaultGuard): Response | null {
+  if (url.pathname !== '/api/companion' && !url.pathname.startsWith('/api/companion/')) return null;
+  // Companion is a program, not a web page: a page of another site open on a PC of the network
+  // (which its browser marks with an Origin) must not drive the intercom.
+  const origin = req.headers.get('origin');
+  if (origin !== null && !sameHost(origin, req.headers.get('host'))) return fail(403, 'Interdit');
+  const pin = engine.data.settings.pin;
+  if (pin) {
+    const given = req.headers.get('x-wingspeak-pin') ?? url.searchParams.get('pin') ?? '';
+    const r = guard.check(from, given, pin);
+    if (r === 'locked') return fail(429, 'Trop de codes faux : réessayez plus tard');
+    if (r === 'wrong') return fail(401, 'Code régie manquant ou faux (?pin=…)');
+  }
+
+  let parts: string[];
+  try {
+    parts = url.pathname.split('/').slice(3).map((s) => decodeURIComponent(s));
+  } catch {
+    return fail(400, 'Adresse mal formée');
+  }
+  const [action, who, what] = parts;
   if (!action || action === 'state' || action === 'info' || action === 'events') {
     if (req.method !== 'GET') return fail(405, 'GET attendu');
     if (action === 'events') return events(engine);
@@ -132,12 +148,13 @@ export function companionRequest(engine: Engine, req: Request, url: URL): Respon
   const persons = Object.values(engine.data.persons);
   // A name only counts when one person has it: two people called the same are never guessed between.
   const byName = (name: string) => {
-    const same = persons.filter((p) => norm(p.name) === norm(name));
+    const same = persons.filter((p) => fold(p.name) === fold(name));
     return same.length === 1 ? same[0] : undefined;
   };
   // By id (always unique); by the name of someone deleted under that id (created again since); by name.
-  const former = who ? engine.data.formerNames?.[who] : undefined;
-  const person = who ? engine.data.persons[who] ?? (former ? byName(former) : undefined) ?? byName(who) : undefined;
+  const formerNames = engine.data.formerNames ?? {};
+  const former = who && Object.hasOwn(formerNames, who) ? formerNames[who] : undefined;
+  const person = who ? (engine.hasPerson(who) ? engine.data.persons[who] : undefined) ?? (former ? byName(former) : undefined) ?? byName(who) : undefined;
   if (!person) return fail(404, `Personne introuvable : ${who ?? ''}`);
   const regie = { role: 'regie' as const, personId: null };
 
@@ -151,7 +168,7 @@ export function companionRequest(engine: Engine, req: Request, url: URL): Respon
       return json({ ok: true, name: person.name, muted });
     }
     if (action === 'deaf') {
-      const deaf = wanted(isDeaf(engine, person));
+      const deaf = wanted(engine.isDeaf(person));
       if (deaf === null) return fail(400, 'Attendu : /deaf/<nom>/on, off ou toggle');
       if (!person.ear) return fail(400, `${person.name} n’a pas d’écoute`);
       engine.handle({ t: 'mix.mute', id: person.ear, muted: deaf }, regie);
@@ -166,8 +183,8 @@ export function companionRequest(engine: Engine, req: Request, url: URL): Respon
     if (action === 'room') {
       if (!what) return fail(400, 'Attendu : /room/<nom>/<groupe> (ou none)');
       let roomId: string | null = null;
-      if (!NO_ROOM.has(norm(what))) {
-        const room = engine.data.rooms.find((r) => r.id === what || norm(r.name) === norm(what));
+      if (!NO_ROOM.has(fold(what))) {
+        const room = engine.data.rooms.find((r) => r.id === what || fold(r.name) === fold(what));
         if (!room) return fail(404, `Groupe introuvable : ${what}`);
         roomId = room.id;
       }
@@ -175,7 +192,7 @@ export function companionRequest(engine: Engine, req: Request, url: URL): Respon
       return json({ ok: true, name: person.name, room: roomId && engine.data.rooms.find((r) => r.id === roomId)!.name });
     }
   } catch (e) {
-    return fail(400, e instanceof Error ? e.message : String(e));
+    return fail(400, errorText(e));
   }
   return fail(404, `Commande inconnue : ${action}`);
 }

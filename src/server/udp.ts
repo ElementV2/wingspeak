@@ -1,3 +1,4 @@
+import { errorText } from '../shared/text.ts';
 import dgram from 'node:dgram';
 import { decode, encode, type OscArg, type OscMessage } from './osc.ts';
 
@@ -28,7 +29,13 @@ export class OscLink {
       // Only the console counts: a stray datagram must not pass for an answer.
       if (from.address !== this.host || from.port !== this.port) return;
       const m = decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-      if (m) this.onMessage(m);
+      if (!m) return;
+      // A reply the driver cannot handle is that reply's problem, never the socket's (nor the server's).
+      try {
+        this.onMessage(m);
+      } catch (e) {
+        this.onError(new Error(`Réponse ${m.address} illisible : ${errorText(e)}`));
+      }
     });
     this.sock.on('error', (e) => this.onError(e));
     // Bound to the chosen card, so packets leave on the console's network whatever the routes.

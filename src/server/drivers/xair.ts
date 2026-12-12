@@ -4,7 +4,7 @@ import { f, i, numArg, strArg, type OscMessage } from '../osc.ts';
 import { makeStrip, sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
 import { parseXinfo } from './identity.ts';
 import { OscDriver } from './oscdriver.ts';
-import { dbToX32, x32ToDb } from './x32law.ts';
+import { dbToX32, dbToX32Send, sendStep, x32ToDb } from './x32law.ts';
 
 // X Air (Behringer XR12, XR16, XR18, X18) and Midas MR (MR12, MR18): OSC on UDP 10024, the X32
 // dialect with its own paths (as the Companion "Behringer/Midas: XR/MR" module and xair-api use them):
@@ -60,7 +60,6 @@ export class XAirDriver extends OscDriver {
   private lastRemote = 0;
   private lastProps = 0;
   private lastSends = 0;
-  private sendReplies = 0;
   private rebuildQueued = false;
 
   constructor(host: DriverHost, opts: DriverOptions) {
@@ -98,7 +97,6 @@ export class XAirDriver extends OscDriver {
   }
 
   protected refresh() {
-    this.sendReplies = 0;
     this.readProps();
     this.readSends();
     this.armReady();
@@ -170,11 +168,11 @@ export class XAirDriver extends OscDriver {
       const v = nv();
       const bus = Number(r[2]);
       if (v === undefined || bus < 1 || bus > MAX_BUS) return;
-      this.sendReplies++;
       const src = r[1] ? physId('ch', Number(r[1])) : physId('aux', 1);
-      // Smaller models may leave the sends they do not have unanswered: ready once theirs are in.
+      // Smaller models may leave the sends they do not have unanswered, or answer for more (the same
+      // firmware): ready once each of theirs is in.
       const { ch, bus: buses } = this.counts;
-      if (!this.info.ready && this.sendReplies >= (ch + 1) * buses) this.setInfo({ ready: true });
+      if ((!r[1] || Number(r[1]) <= ch) && bus <= buses) this.answeredSend(a, (ch + 1) * buses);
       this.storeSend(src, physId('bus', bus), this.stateOf(sendKey(src, physId('bus', bus)), x32ToDb(v)));
     }
   }
@@ -228,6 +226,10 @@ export class XAirDriver extends OscDriver {
     };
   }
 
+  protected writtenKey(src: Strip, mix: Strip): string {
+    return sendKey(physId(src.kind, src.members[0]!), physId('bus', mix.members[0]!));
+  }
+
   getSend(src: Strip, mix: Strip): SendState {
     const bus = mix.members[0]!;
     const states = src.members.map((m) => this.sends.get(sendKey(physId(src.kind, m), physId('bus', bus))));
@@ -239,12 +241,14 @@ export class XAirDriver extends OscDriver {
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {
     // A linked bus pair is fed by its odd send; a linked channel pair needs both channels written.
     const bus = mix.members[0]!;
-    const level = on ? dbToX32(db) : 0;
+    // On the send's own 161 positions: a level so low it falls on the first one (−∞) stays "on" at −∞,
+    // as the console will read it back, instead of looking like a send that refused to open.
+    const level = on ? dbToX32Send(db) : 0;
     for (const m of src.members) {
       const s = physId(src.kind, m);
       const key = sendKey(s, physId('bus', bus));
       const p = `${srcPath(src.kind, m)}/mix/${pad(bus)}/level`;
-      this.intent.set(key, { on, db: on ? x32ToDb(level) : db });
+      this.intent.set(key, { on, db: on ? (level > 0 ? x32ToDb(level) : MIN_DB) : db });
       this.write(p, [f(level)]);
       const st = this.stateOf(key, x32ToDb(level));
       this.noteWritten(s, physId('bus', bus), st.on!, st.db!);
@@ -276,7 +280,7 @@ export class XAirDriver extends OscDriver {
 
   /** A send level has 161 positions, as on the X32. */
   sameLevel(a: number, b: number): boolean {
-    return Math.abs(dbToX32(a) - dbToX32(b)) <= 1 / 160 + 1e-6;
+    return sendStep(a) === sendStep(b);
   }
 
   /** A channel pair was unlinked at the desk: the second channel's sends the app had switched on go to −∞. */
@@ -287,8 +291,10 @@ export class XAirDriver extends OscDriver {
       const busId = physId('bus', Number(bus));
       const k = sendKey(src, busId);
       this.intent.set(k, { on: false, db: this.intent.get(k)?.db ?? MIN_DB });
-      this.write(`/ch/${pad(even)}/mix/${pad(Number(bus))}/level`, [f(0)]);
+      const p = `/ch/${pad(even)}/mix/${pad(Number(bus))}/level`;
+      this.write(p, [f(0)]);
       this.noteWritten(src, busId, false, this.intent.get(k)!.db);
+      this.verifyLater([p]);
       this.pairedSends.delete(key);
     }
   }

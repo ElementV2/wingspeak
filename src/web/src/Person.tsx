@@ -5,8 +5,9 @@ import { PALETTE } from '../../shared/colors.ts';
 import { movePerson, send, updatePerson } from './api.ts';
 import { toggleEar, toggleMic } from './audio.ts';
 import { EarVolumeRow, MicLevelRow, SelfMonitorRow, SwitchRow } from './Controls.tsx';
-import { routeLabel, routeText, stripOptions, type StripIndex } from './strips.tsx';
-import { EditableText, Icon, Menu, Mute, Select, fmtDb, initials, type IconName, type MenuItem } from './ui.tsx';
+import { fmtDb, initials } from './format.ts';
+import { routeLabel, routeText, stripOptions, type StripIndex } from './strips.ts';
+import { EditableText, Icon, Menu, Mute, Select, useConfirm, type IconName, type MenuItem } from './ui.tsx';
 
 export function Avatar({ person, size = 24 }: { person: Pick<Person, 'name' | 'color'>; size?: number }) {
   return (
@@ -35,6 +36,7 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const confirm = useConfirm();
   // Dragged to another group (no reordering: groups are alphabetical); a strip can be dropped on it.
   const drag = useDraggable({ id: `p:${person.id}`, disabled: !canDrag });
   const drop = useDroppable({ id: `p:${person.id}` });
@@ -72,7 +74,13 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
     { label: 'Sortir du groupe', icon: 'leave', onClick: () => movePerson(person.id, null) },
     { swatches: { colors: PALETTE, current: person.color % PALETTE.length, onPick: (color) => update({ color }) } },
     { separator: true },
-    { label: 'Supprimer', icon: 'trash', danger: true, onClick: () => send({ t: 'person.delete', id: person.id }) },
+    { label: 'Supprimer…', icon: 'trash', danger: true, onClick: () => confirm.ask({
+      title: `Supprimer ${person.name} ?`,
+      text: `${person.name} disparaît de la liste et n’entend plus personne. Son micro et son écoute redeviennent libres.`,
+      confirm: 'Supprimer',
+      danger: true,
+      onConfirm: () => send({ t: 'person.delete', id: person.id }),
+    }) },
   ];
 
   /** A right click (or the Menu key): my volume for this person, or for the régie the person's menu. */
@@ -81,12 +89,18 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
     else if (regie) setMenu(new DOMRect(x, y, 0, 0));
   };
 
+  // The menu and the confirmation are drawn beside the row, not in it: React events bubble through
+  // portals, and a press in them must never reach the row's drag handlers.
   return (
+    <>
     <div
       ref={setNodeRef}
       className={`person${me ? ' me' : ''}${isDragging ? ' ghost' : ''}${dropTarget ? ' drop' : ''}${landed ? ' landed' : ''}${draggedBy ? ' locked' : ''}`}
       {...attributes}
       {...listeners}
+      // A row one can neither move nor press is a plain group, not a button that does nothing.
+      role={canDrag || onContext ? 'button' : 'group'}
+      aria-haspopup={!canDrag && onContext ? 'dialog' : undefined}
       aria-roledescription={canDrag ? 'personne déplaçable' : 'personne'}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -100,8 +114,14 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
         openContext(e.clientX, e.clientY);
       }}
       onKeyDown={(e) => {
-        // The keyboard's own way to a right click (Menu key, Shift+F10), at the row.
-        if (e.target !== e.currentTarget || !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
+        // The keyboard's own way to a right click (Menu key, Shift+F10), at the row. A row that
+        // cannot be moved has nothing else to do: Enter and Space open my volume for this person too.
+        // The drag's own keys (Space, Enter, arrows) go on to dnd-kit: this handler replaces its listener.
+        const press = !canDrag && !!onContext && (e.key === 'Enter' || e.key === ' ');
+        if (e.target !== e.currentTarget || (!press && !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')))) {
+          listeners?.onKeyDown?.(e);
+          return;
+        }
         e.preventDefault();
         const r = e.currentTarget.getBoundingClientRect();
         openContext(r.left + 48, r.top + r.height / 2);
@@ -178,8 +198,10 @@ export function PersonRow({ person, strips, regie, me, canDrag, draggedBy, dropT
           {!person.mic && !person.ear && <span className="label">Aucun micro ni écoute attribué.</span>}
         </div>
       )}
-      {menu && <Menu anchor={menu} items={menuItems} onClose={() => setMenu(null)} />}
     </div>
+    {menu && <Menu anchor={menu} items={menuItems} onClose={() => setMenu(null)} />}
+    {confirm.sheet}
+    </>
   );
 }
 

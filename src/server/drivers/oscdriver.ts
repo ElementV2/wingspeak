@@ -27,20 +27,23 @@ const LOST_MS = 6000;
 /** Lost this long: the socket is made again (the network card may have changed address). */
 const RELINK_MS = 15000;
 /** Round-trip changes smaller than this are not worth telling every client. */
-const RTT_STEP_MS = 2;
+const RTT_STEP_MS = 5;
 /** A written send is read back this long after (UDP may lose a packet; the X32 pushes nothing back). */
 const VERIFY_MS = 400;
 /** A read-back that differs this soon after our write means the write did not land. */
 const SETTLE_MS = 5000;
 /** The same value written this many times without landing: the console refuses it, say so and stop. */
 const MAX_TRIES = 3;
+/** A refused value is not written again for this long (then tried MAX_TRIES times more). */
+const REFUSED_MS = 60_000;
 
 interface Written {
   on: boolean;
   db: number;
   at: number;
   tries: number;
-  warned?: boolean;
+  /** When the console was found refusing this value (it stops being written for REFUSED_MS). */
+  warnedAt?: number;
 }
 
 /**
@@ -55,6 +58,8 @@ export abstract class OscDriver extends Driver {
   /** Our last write of each send, to tell a lost write from a change made at the desk. */
   private written = new Map<string, Written>();
   private verifyQueue = new Set<string>();
+  /** The sends that answered since the last refresh: ready once all of them did (see answeredSend). */
+  private answered = new Set<string>();
   private verifyTimer: ReturnType<typeof setTimeout> | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -101,8 +106,10 @@ export abstract class OscDriver extends Driver {
     const port = this.opts.port ?? d.port;
     this.link?.close();
     this.lastLink = Date.now();
+    const first = this.link === null;
     this.link = new OscLink(this.opts.ip, port, (m) => this.receive(m), (e) => this.onError(e), d.burst, d.gapMs, this.opts.localAddress?.());
-    this.host.log('info', `${d.name} : connexion à ${this.opts.ip}:${port} (OSC)`);
+    // Said once: while the console stays away the link is made again every 15 s, silently.
+    if (first) this.host.log('info', `${d.name} : connexion à ${this.opts.ip}:${port} (OSC)`);
   }
 
   private onError(e: Error) {
@@ -158,8 +165,19 @@ export abstract class OscDriver extends Driver {
     this.readyTimer = null;
   }
 
+  /**
+   * One send answered the full read. Ready once `expected` different ones did: a desk push or a
+   * read-back of our own write, counted again, cannot make it ready before every send is known.
+   */
+  protected answeredSend(key: string, expected: number) {
+    if (this.info.ready) return;
+    this.answered.add(key);
+    if (this.answered.size >= expected) this.setInfo({ ready: true });
+  }
+
   /** Starts the ready deadline: call from refresh(). */
   protected armReady() {
+    this.answered.clear();
     this.clearReady();
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
@@ -193,8 +211,8 @@ export abstract class OscDriver extends Driver {
     const differs = w && (next.on !== w.on || (next.db !== undefined && !this.sameLevel(next.db, w.db)));
     if (w && differs && Date.now() - w.at < SETTLE_MS) {
       if (w.tries < MAX_TRIES) this.changed('unapplied');
-      else if (!w.warned) {
-        w.warned = true;
+      else if (w.warnedAt === undefined) {
+        w.warnedAt = Date.now();
         this.host.log('error', `${this.dialect.name} : ${src} → ${mix} ne prend pas la valeur envoyée (${MAX_TRIES} essais)`);
       }
     }
@@ -222,6 +240,20 @@ export abstract class OscDriver extends Driver {
     const prev = this.written.get(key);
     const now = Date.now();
     const retry = prev && prev.on === on && this.sameLevel(prev.db, db) && now - prev.at < SETTLE_MS * 2;
-    this.written.set(key, { on, db, at: now, tries: retry ? prev.tries + 1 : 1, warned: retry ? prev.warned : false });
+    this.written.set(key, { on, db, at: now, tries: retry ? prev.tries + 1 : 1, warnedAt: retry ? prev.warnedAt : undefined });
+  }
+
+  /** The key a send's write is remembered under (the X32 family: its first physical channel and bus). */
+  protected writtenKey(src: Strip, mix: Strip): string {
+    return sendKey(src.id, mix.id);
+  }
+
+  refuses(src: Strip, mix: Strip, on: boolean, db: number): boolean {
+    const w = this.written.get(this.writtenKey(src, mix));
+    if (!w || w.warnedAt === undefined || w.on !== on || !this.sameLevel(w.db, db)) return false;
+    if (Date.now() - w.warnedAt < REFUSED_MS) return true;
+    // Long enough: tried again from the start, in case the console accepts it now.
+    this.written.delete(this.writtenKey(src, mix));
+    return false;
   }
 }

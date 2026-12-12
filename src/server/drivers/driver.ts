@@ -83,6 +83,14 @@ export abstract class Driver {
     return undefined;
   }
 
+  /**
+   * The console has just refused this very send value several times (a send it does not have, a
+   * locked scene…): writing it again now would only start again, so the engine leaves it for a while.
+   */
+  refuses(_src: Strip, _mix: Strip, _on: boolean, _db: number): boolean {
+    return false;
+  }
+
   source(id: string): Strip | undefined {
     return findStrip(this.topology.sources, id);
   }

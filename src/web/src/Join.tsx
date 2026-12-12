@@ -2,8 +2,12 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { AppState, Person } from '../../shared/types.ts';
 import { getIdentity, send, setIdentity, useSnap } from './api.ts';
 import { Avatar } from './Person.tsx';
-import { StripFields, buildStripIndex, routeSummary, type StripIndex } from './strips.tsx';
-import { FormGroup, Icon, NameRow, Sheet, byName } from './ui.tsx';
+import { matches } from '../../shared/text.ts';
+import { StripFields } from './Controls.tsx';
+import { Unlock } from './Settings.tsx';
+import { byName } from './format.ts';
+import { buildStripIndex, routeSummary, type StripIndex } from './strips.ts';
+import { FormGroup, NameRow, RowChevron, SearchField, Sheet } from './ui.tsx';
 
 /** Past this many people, the list gets a search field. */
 const SEARCH_FROM = 8;
@@ -17,7 +21,7 @@ export function Join({ state, onDone }: { state: AppState; onDone?: () => void }
   const presence = useSnap((s) => s.presence);
   const previous = getIdentity();
   const people = useMemo(() => Object.values(state.persons).sort((a, b) => byName.compare(a.name, b.name)), [state.persons]);
-  const [step, setStep] = useState<'list' | 'new'>(people.length ? 'list' : 'new');
+  const [step, setStep] = useState<'list' | 'new' | 'regie'>(people.length ? 'list' : 'new');
   const sources = con?.topology.sources ?? [];
   const mixes = con?.topology.mixes ?? [];
   const strips = useMemo(() => buildStripIndex(sources, mixes, state.persons), [sources, mixes, state.persons]);
@@ -27,9 +31,13 @@ export function Join({ state, onDone }: { state: AppState; onDone?: () => void }
     setIdentity({ name, pin: previous?.pin ?? '', personId, participant: previous?.participant });
     onDone?.();
   };
+  // Where a code protects the régie, it is asked here: without it one would land nowhere.
   const regieButton = (
-    <button type="button" className="btn ghost" onClick={() => done(previous?.name || 'Régie', null)}>Je suis à la régie</button>
+    <button type="button" className="btn ghost"
+      onClick={() => (state.settings.hasPin ? setStep('regie') : done(previous?.name || 'Régie', null))}>Je suis à la régie</button>
   );
+
+  if (step === 'regie') return <Unlock onClose={() => setStep(people.length ? 'list' : 'new')} onUnlocked={() => onDone?.()} />;
 
   if (step === 'list') {
     const online = new Set(presence.map((c) => c.personId));
@@ -58,30 +66,26 @@ function PeopleList({ people, online, strips, onPick }: {
   onPick: (p: Person) => void;
 }) {
   const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
-  const shown = q ? people.filter((p) => p.name.toLowerCase().includes(q)) : people;
+  const shown = people.filter((p) => matches(query, p.name));
   return (
     <>
       {people.length > SEARCH_FROM && (
-        <div className="search">
-          <Icon name="search" size={13} />
-          <input className="field" autoFocus placeholder="Rechercher mon nom" value={query} onChange={(e) => setQuery(e.target.value)}
-            aria-label="Rechercher mon nom" />
-        </div>
+        <SearchField autoFocus label="Rechercher mon nom" value={query} onChange={setQuery} />
       )}
-      <div className="group" role="list" aria-label="Qui êtes-vous ?">
+      {/* A plain group of buttons: each keeps its role (a "listitem" role would hide that it can be pressed). */}
+      <div className="group" role="group" aria-label="Qui êtes-vous ?">
         {shown.map((p) => (
-          <button key={p.id} type="button" className="row tall" role="listitem" onClick={() => onPick(p)}>
+          <button key={p.id} type="button" className="row tall" onClick={() => onPick(p)}>
             <Avatar person={p} size={28} />
             <span className="stack grow">
               <span className="trunc">{p.name}</span>
               <span className="hint trunc">{routeSummary(p, strips)}</span>
             </span>
             {online.has(p.id) && <span className="pill small quiet">Déjà connecté</span>}
-            <Icon name="chevron" size={13} style={{ color: 'var(--tertiary)', flex: 'none' }} />
+            <RowChevron />
           </button>
         ))}
-        {!shown.length && <div className="row secondary">Personne à ce nom.</div>}
+        {!shown.length && <div className="row secondary" role="status">Personne à ce nom.</div>}
       </div>
     </>
   );

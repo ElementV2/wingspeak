@@ -1,10 +1,10 @@
-import type { Strip } from '../../shared/types.ts';
+import { MIN_DB, type Strip } from '../../shared/types.ts';
 import { x32Color } from '../../shared/colors.ts';
 import { f, i, numArg, strArg, type OscMessage } from '../osc.ts';
 import { makeStrip, pairedBus, sendKey, type DriverHost, type DriverOptions, type SendState } from './driver.ts';
 import { parseXinfo } from './identity.ts';
 import { OscDriver } from './oscdriver.ts';
-import { dbToX32, x32ToDb } from './x32law.ts';
+import { dbToX32, dbToX32Send, sendStep, x32ToDb } from './x32law.ts';
 
 // X32 and M32 (full, Compact, Producer, Rack, Core): OSC on UDP 10023, two-digit paths.
 //   /ch/01/mix/on          1 = channel on (unmuted)
@@ -42,7 +42,6 @@ export class X32Driver extends OscDriver {
   private lastRemote = 0;
   private lastProps = 0;
   private lastSends = 0;
-  private sendReplies = 0;
   private rebuildQueued = false;
   /**
    * Sends the app switched on for the second channel of a linked pair ("ch:2|7"): if the pair is
@@ -75,7 +74,6 @@ export class X32Driver extends OscDriver {
   }
 
   protected refresh() {
-    this.sendReplies = 0;
     this.readProps();
     this.readSends();
     this.armReady();
@@ -149,8 +147,7 @@ export class X32Driver extends OscDriver {
     if (r) {
       const v = nv();
       if (v === undefined) return;
-      this.sendReplies++;
-      if (!this.info.ready && this.sendReplies >= 40 * 16 * 2) this.setInfo({ ready: true });
+      this.answeredSend(a, 40 * 16 * 2);
       this.storeSend(physId(r[1] === 'auxin' ? 'aux' : 'ch', Number(r[2])), physId('bus', Number(r[3])), r[4] === 'on' ? { on: v >= 0.5 } : { db: x32ToDb(v) });
     }
   }
@@ -192,6 +189,10 @@ export class X32Driver extends OscDriver {
     };
   }
 
+  protected writtenKey(src: Strip, mix: Strip): string {
+    return sendKey(physId(src.kind, src.members[0]!), physId('bus', mix.members[0]!));
+  }
+
   getSend(src: Strip, mix: Strip): SendState {
     const bus = mix.members[0]!;
     const states = src.members.map((m) => this.sends.get(sendKey(physId(src.kind, m), physId('bus', bus))));
@@ -203,7 +204,7 @@ export class X32Driver extends OscDriver {
   setSend(src: Strip, mix: Strip, on: boolean, db: number) {
     // A linked bus pair is fed by its odd send; a linked channel pair needs both channels written.
     const bus = mix.members[0]!;
-    const level = dbToX32(db);
+    const level = dbToX32Send(db);
     for (const m of src.members) {
       const p = `/${SRC_PATH[src.kind as SrcKind]}/${pad(m)}/mix/${pad(bus)}`;
       this.write(`${p}/level`, [f(level)]);
@@ -236,11 +237,11 @@ export class X32Driver extends OscDriver {
   }
 
   /**
-   * A send level has 161 positions on the X32 (its faders 1024): two levels in the same position, or
-   * the next one, are the same to the console, and a rounded read-back is not a change at the desk.
+   * A send level has 161 positions on the X32 (its faders 1024): two levels on the same position are
+   * the same to the console, and a rounded read-back is not a change at the desk.
    */
   sameLevel(a: number, b: number): boolean {
-    return Math.abs(dbToX32(a) - dbToX32(b)) <= 1 / 160 + 1e-6;
+    return sendStep(a) === sendStep(b);
   }
 
   /** A channel pair was unlinked at the desk: the second channel's sends the app had switched on go off. */
@@ -248,8 +249,11 @@ export class X32Driver extends OscDriver {
     for (const key of [...this.pairedSends]) {
       const [src, bus] = key.split('|');
       if (src !== physId(kind, even)) continue;
-      this.write(`/${SRC_PATH[kind]}/${pad(even)}/mix/${pad(Number(bus))}/on`, [i(0)]);
-      this.noteWritten(src, physId('bus', Number(bus)), false, 0);
+      const p = `/${SRC_PATH[kind]}/${pad(even)}/mix/${pad(Number(bus))}`;
+      this.write(`${p}/on`, [i(0)]);
+      // The level stays what it was: only the switch changes.
+      this.noteWritten(src, physId('bus', Number(bus)), false, this.sends.get(sendKey(src!, physId('bus', Number(bus))))?.db ?? MIN_DB);
+      this.verifyLater([`${p}/on`]);
       this.pairedSends.delete(key);
     }
   }
