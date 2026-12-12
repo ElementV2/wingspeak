@@ -10,11 +10,11 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22 # the Companion module is packaged with Bitfocus' Node tools
       - run: bun install --frozen-lockfile
@@ -29,14 +29,18 @@ jobs:
           if (-not (Test-Path "docs/releases/${{ github.ref_name }}.md")) { throw "Notes manquantes : docs/releases/${{ github.ref_name }}.md" }
       - run: bunx tsc --noEmit -p tsconfig.json
       - run: bun test
-      - name: Inno Setup
-        run: choco install innosetup -y --no-progress
+      - name: Inno Setup (only when the runner image lacks it)
+        shell: pwsh
+        run: if (-not (Test-Path $env:ISCC)) { choco install innosetup -y --no-progress }
+        env:
+          ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
       - run: bun run build
         env:
           ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             dist/installer/WingSpeak-Setup-*.exe
             dist/web/companion/wingspeak-companion.tgz
           body_path: docs/releases/${{ github.ref_name }}.md
+          fail_on_unmatched_files: true # never a release without its installer
