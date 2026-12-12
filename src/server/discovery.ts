@@ -2,11 +2,12 @@ import dgram from 'node:dgram';
 import type { NetInterface, ScanResult } from '../shared/types.ts';
 import { decode, encode, strArg } from './osc.ts';
 import { broadcastOf, listInterfaces } from './network.ts';
-import { parseWingId, parseXinfo } from './drivers/identity.ts';
+import { isXairModel, parseWingId, parseXinfo } from './drivers/identity.ts';
 
 /**
  * Looks for consoles on the local networks for `ms` milliseconds:
- * WING answers "WING?" on UDP 2222 and the OSC "/?" on 2223, X32/M32 answer the OSC "/xinfo" on UDP 10023.
+ * WING answers "WING?" on UDP 2222 and the OSC "/?" on 2223, X32/M32 answer the OSC "/xinfo" on UDP 10023,
+ * X Air/MR (XR12, XR16, XR18, X18, MR12, MR18) the same "/xinfo" on UDP 10024.
  */
 export function scanConsoles(ms = 1500, nic?: NetInterface): Promise<ScanResult[]> {
   return new Promise((resolve) => {
@@ -25,8 +26,10 @@ export function scanConsoles(ms = 1500, nic?: NetInterface): Promise<ScanResult[
         return;
       }
       if (m?.address === '/xinfo') {
-        const x = parseXinfo(m.args);
-        found.set(rinfo.address, { kind: 'x32', ...x, ip: x.ip || rinfo.address });
+        // The port it answered from tells the family; the model says it too.
+        const xair = rinfo.port === 10024 || isXairModel(strArg(m.args, 2) ?? '');
+        const x = parseXinfo(m.args, xair ? 'X Air' : 'X32');
+        found.set(rinfo.address, { kind: xair ? 'xair' : 'x32', ...x, ip: x.ip || rinfo.address });
       }
     });
     sock.bind(0, nic?.address, () => {
@@ -40,6 +43,7 @@ export function scanConsoles(ms = 1500, nic?: NetInterface): Promise<ScanResult[
         sock.send(wing, 2222, addr);
         sock.send(wingOscQuery, 2223, addr);
         sock.send(xinfo, 10023, addr);
+        sock.send(xinfo, 10024, addr);
       }
     });
     setTimeout(() => {

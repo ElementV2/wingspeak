@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { decode, encode, f, i, s } from '../src/server/osc.ts';
 import { dbToX32, x32ToDb } from '../src/server/drivers/x32law.ts';
 import { parseDb, parseNodeDump, parseNumber } from '../src/server/drivers/wingnode.ts';
-import { parseWingId, parseXinfo } from '../src/server/drivers/identity.ts';
+import { isXairModel, parseWingId, parseXinfo } from '../src/server/drivers/identity.ts';
+import { xairCounts } from '../src/server/drivers/xair.ts';
 import { computeRouting } from '../src/server/routing.ts';
 import { LISTEN_MUTE_DB, clampDb, type Person, type Room } from '../src/shared/types.ts';
 
@@ -156,5 +157,16 @@ describe('shared helpers', () => {
     expect(parseWingId('WING?')).toBeNull();
     expect(parseXinfo([s('10.0.0.7'), s('Desk'), s('X32RACK'), s('4.06')])).toEqual({ ip: '10.0.0.7', name: 'Desk', model: 'X32 Rack', firmware: '4.06' });
     expect(parseXinfo([s('10.0.0.8'), s('Desk'), s('M32-NEW'), s('4.0')]).model).toBe('M32-NEW');
+    // X Air / MR: the model as given, the family told apart from the X32 one.
+    expect(parseXinfo([s('10.0.0.9'), s('XR18-12-34-56'), s('XR18'), s('1.22')], 'X Air')).toEqual({ ip: '10.0.0.9', name: 'XR18-12-34-56', model: 'XR18', firmware: '1.22' });
+    expect(parseXinfo([s('10.0.0.9'), s(''), s(''), s('')], 'X Air').model).toBe('X Air');
+    for (const m of ['XR12', 'XR16', 'XR18', 'X18', 'MR12', 'MR18']) expect(isXairModel(m)).toBe(true);
+    for (const m of ['X32', 'X32C', 'X32RACK', 'M32', 'M32R', 'WING']) expect(isXairModel(m)).toBe(false);
+    expect(xairCounts('XR12')).toEqual({ ch: 12, bus: 2 });
+    expect(xairCounts('MR12')).toEqual({ ch: 12, bus: 2 });
+    expect(xairCounts('XR16')).toEqual({ ch: 16, bus: 4 });
+    expect(xairCounts('X18')).toEqual({ ch: 16, bus: 6 });
+    expect(xairCounts('MR18')).toEqual({ ch: 16, bus: 6 });
+    expect(xairCounts('')).toEqual({ ch: 16, bus: 6 });
   });
 });

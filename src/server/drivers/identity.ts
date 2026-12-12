@@ -19,9 +19,17 @@ export function parseWingId(text: string): ConsoleIdentity | null {
   return { ip, name, model: WING_MODELS.find(([re]) => re.test(model))?.[1] ?? 'WING', firmware };
 }
 
-/** X32/M32 answer /xinfo with ip, name, model, firmware. */
-export function parseXinfo(args: OscArg[]): ConsoleIdentity {
+/** X Air (Behringer XR12, XR16, XR18, X18) and Midas MR (MR12, MR18) give their model as is. */
+const XAIR_MODEL = /^(XR|MR|X)\d+/;
+
+/** X32/M32 (UDP 10023) and X Air/MR (UDP 10024) answer /xinfo with ip, name, model, firmware. */
+export function parseXinfo(args: OscArg[], fallback = 'X32'): ConsoleIdentity {
   const sv = (k: number) => strArg(args, k) ?? '';
   const model = sv(2).toUpperCase();
-  return { ip: sv(0), name: sv(1), model: X32_MODELS[model] ?? (sv(2) || 'X32'), firmware: sv(3) };
+  return { ip: sv(0), name: sv(1), model: X32_MODELS[model] ?? (sv(2) || fallback), firmware: sv(3) };
+}
+
+/** An X Air or MR model string ("XR18", "X18", "MR12"…), as opposed to an X32/M32 one. */
+export function isXairModel(model: string): boolean {
+  return XAIR_MODEL.test(model.toUpperCase()) && !/^X32|^M32/i.test(model);
 }

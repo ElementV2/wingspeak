@@ -68,7 +68,7 @@ export const fmtClock = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minu
 
 /** The console's model as shown everywhere, even before it answered. */
 export function consoleModel(info: ConsoleInfo): string {
-  return info.model || (info.kind === 'wing' ? 'WING' : info.kind === 'x32' ? 'X32 / M32' : 'Simulateur');
+  return info.model || (info.kind === 'wing' ? 'WING' : info.kind === 'x32' ? 'X32 / M32' : info.kind === 'xair' ? 'XR / MR' : 'Simulateur');
 }
 
 /** The console's state as shown everywhere: a coloured dot and a word. */

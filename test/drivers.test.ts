@@ -5,6 +5,7 @@ import dgram from 'node:dgram';
 import { decode, describe, encode, f, i, s, type OscArg } from '../src/server/osc.ts';
 import { WingDriver } from '../src/server/drivers/wing.ts';
 import { X32Driver } from '../src/server/drivers/x32.ts';
+import { XAirDriver } from '../src/server/drivers/xair.ts';
 import type { Driver, DriverHost } from '../src/server/drivers/driver.ts';
 import { WING_COLORS } from '../src/shared/colors.ts';
 
@@ -304,3 +305,101 @@ test('X32: after the console was away, what it really has is read again, not wha
   expect(state.get('/ch/03/mix/07/on')).toBeUndefined();
   expect(d.getSend(d.source('ch:3')!, d.mix('bus:7')!).on).toBe(false);
 }, 30000);
+
+test('X Air: model size, unpadded buses, links, sends without on/off, per-send tap', async () => {
+  // An XR16 (16 channels, 4 buses) that keeps what it is told.
+  const state = new Map<string, OscArg>([
+    ['/config/chlink/1-2', i(1)], ['/config/buslink/3-4', i(1)],
+    ['/ch/01/config/name', s('Réal')], ['/bus/3/config/name', s('Ear Réal')], ['/rtn/aux/config/name', s('USB')],
+    ['/ch/05/mix/03/level', f(0.75)],
+  ]);
+  const fake = await fakeConsole((a, args) => {
+    if (a === '/xinfo') return ['/xinfo', [s('127.0.0.1'), s('XR16-AB-CD-EF'), s('XR16'), s('1.22')]];
+    if (a === '/xremote') return null;
+    if (args.length) {
+      state.set(a, args[0]!);
+      return 'set';
+    }
+    const known = state.get(a);
+    if (known) return [a, [known]];
+    if (a.endsWith('/name')) return [a, [s('')]];
+    if (a.endsWith('/color') || /link/.test(a)) return [a, [i(0)]];
+    if (a.endsWith('/mix/on')) return [a, [i(1)]];
+    if (a.endsWith('/level')) return [a, [f(0)]];
+    if (a.endsWith('/fader')) return [a, [f(0.75)]];
+    return null;
+  });
+  const d = start(new XAirDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  await until(() => d.info.ready);
+  expect(d.info.model).toBe('XR16');
+  await until(() => d.source('ch:1')?.stereo === true && d.mix('bus:3')?.stereo === true);
+  expect(d.source('ch:1')!.label).toBe('Ch 1-2');
+  expect(d.source('ch:1')!.name).toBe('Réal');
+  expect(d.source('ch:2')?.id).toBe('ch:1');
+  expect(d.topology.sources).toHaveLength(16); // 1-2, 3 … 16, and the USB
+  expect(d.source('aux:1')).toMatchObject({ label: 'Aux / USB', name: 'USB', stereo: true });
+  expect(d.topology.mixes.map((m) => m.label)).toEqual(['Bus 1', 'Bus 2', 'Bus 3-4']); // an XR16 has 4 buses
+  expect(d.mix('bus:3')!.name).toBe('Ear Réal');
+  expect(d.mix('bus:1')!.faderDb).toBeCloseTo(0);
+
+  // A send above −∞ is on, one at −∞ off.
+  const ch5 = d.source('ch:5')!, ch7 = d.source('ch:7')!, aux = d.source('aux:1')!;
+  const bus1 = d.mix('bus:1')!, bus2 = d.mix('bus:2')!, bus3 = d.mix('bus:3')!;
+  expect(d.getSend(ch5, bus3).on).toBe(true);
+  expect(d.getSend(ch5, bus3).db).toBeCloseTo(0);
+  expect(d.getSend(ch7, bus1).on).toBe(false);
+
+  fake.writes.length = 0;
+  d.setSend(d.source('ch:1')!, bus3, true, 0);
+  d.setSend(aux, bus1, false, -6);
+  d.setMixMute(bus3, true);
+  d.prepareSend(ch5, bus2);
+  await until(() => fake.writes.length >= 6);
+  expect(fake.writes).toEqual([
+    '/ch/01/mix/03/level 0.75',
+    '/ch/02/mix/03/level 0.75',
+    '/rtn/aux/mix/01/level 0',
+    '/bus/3/mix/on 0',
+    '/bus/4/mix/on 0',
+    '/ch/05/mix/02/tap 3',
+  ]);
+
+  // Off keeps the level it should have, read back or not: the engine finds nothing to write again.
+  await wait(700);
+  expect(d.getSend(aux, bus1)).toEqual({ on: false, db: -6 });
+  d.setSend(aux, bus1, true, -6);
+  await until(() => state.get('/rtn/aux/mix/01/level')?.value !== 0);
+  expect(d.getSend(aux, bus1).on).toBe(true);
+  expect(d.getSend(aux, bus1).db).toBeCloseTo(-6, 0);
+  // On at −∞ (a mic at its lowest) stays on for the app, not "off".
+  d.setSend(ch7, bus2, true, -144);
+  await wait(700);
+  expect(d.getSend(ch7, bus2)).toEqual({ on: true, db: -144 });
+
+  // A send raised at the desk, pushed because of /xremote: on (the engine will put it back).
+  fake.push('/ch/09/mix/01/level', [f(0.5)]);
+  await until(() => d.getSend(d.source('ch:9')!, bus1).on === true);
+
+  // Unlinking channels 1-2 at the desk: the sends the app had opened for channel 2 go to −∞.
+  fake.writes.length = 0;
+  fake.push('/config/chlink/1-2', [i(0)]);
+  await until(() => fake.writes.includes('/ch/02/mix/03/level 0'));
+  expect(fake.writes).not.toContain('/ch/01/mix/03/level 0');
+  await until(() => d.source('ch:2')?.id === 'ch:2');
+}, 20000);
+
+test('X Air: an XR12 shows its 12 channels and 2 buses even if the firmware answers for more', async () => {
+  const fake = await fakeConsole((a) => {
+    if (a === '/xinfo') return ['/xinfo', [s('127.0.0.1'), s('XR12'), s('XR12'), s('1.22')]];
+    if (a.endsWith('/name')) return [a, [s('')]];
+    if (a.endsWith('/color') || /link/.test(a)) return [a, [i(0)]];
+    if (a.endsWith('/mix/on')) return [a, [i(1)]];
+    if (a.endsWith('/level')) return [a, [f(0)]];
+    if (a.endsWith('/fader')) return [a, [f(0.75)]];
+    return null;
+  });
+  const d = start(new XAirDriver(host, { ip: '127.0.0.1', wingSubscribe: false, port: fake.port, localAddress: () => '127.0.0.1' }));
+  await until(() => d.info.ready && d.topology.mixes.length === 2);
+  expect(d.topology.sources.map((st) => st.id)).toEqual([...Array.from({ length: 12 }, (_, k) => `ch:${k + 1}`), 'aux:1']);
+  expect(d.topology.mixes.map((m) => m.id)).toEqual(['bus:1', 'bus:2']);
+}, 15000);

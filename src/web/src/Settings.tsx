@@ -60,13 +60,13 @@ export function ConsoleTab({ settings }: { settings: S }) {
         <div className="row">
           <span className="grow">Console</span>
           <Segmented<ConsoleKind> label="Type de console" value={settings.consoleKind} onChange={(consoleKind) => updateSettings({ consoleKind })}
-            options={[['wing', 'WING'], ['x32', 'X32 / M32'], ['sim', 'Simulateur']]} />
+            options={[['wing', 'WING'], ['x32', 'X32 / M32'], ['xair', 'XR / MR'], ['sim', 'Simulateur']]} />
         </div>
         {settings.consoleKind === 'sim' ? (
           <div className="row">
             <span className="grow">Simuler</span>
             <Segmented label="Modèle simulé" value={settings.simModel} onChange={(simModel) => updateSettings({ simModel })}
-              options={[['wing', 'WING'], ['x32', 'X32']]} />
+              options={[['wing', 'WING'], ['x32', 'X32'], ['xair', 'XR18']]} />
           </div>
         ) : (
           <div className="row">
@@ -116,6 +116,8 @@ export function ConsoleTab({ settings }: { settings: S }) {
           ? 'WING, WING Compact et WING Rack : OSC sur le port UDP 2223. Les 16 bus et les 8 matrices servent d’écoutes.'
           : settings.consoleKind === 'x32'
             ? 'X32 et M32 (toutes versions) : OSC sur le port UDP 10023. Les 16 bus servent d’écoutes ; des bus liés forment une écoute stéréo.'
+            : settings.consoleKind === 'xair'
+              ? 'Behringer XR12, XR16, XR18, X18 et Midas MR12, MR18 : OSC sur le port UDP 10024. Les bus (2, 4 ou 6 selon le modèle) servent d’écoutes ; des bus liés forment une écoute stéréo.'
             : 'Le simulateur imite une console pour préparer les groupes sans matériel. Rien ne part sur le réseau.'}
       </p>
     </>

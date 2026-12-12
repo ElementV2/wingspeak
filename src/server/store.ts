@@ -44,8 +44,8 @@ export const DEFAULT_SETTINGS: StoredSettings = {
 };
 
 const ENUMS: Partial<Record<keyof StoredSettings, readonly unknown[]>> = {
-  consoleKind: ['wing', 'x32', 'sim'],
-  simModel: ['wing', 'x32'],
+  consoleKind: ['wing', 'x32', 'xair', 'sim'],
+  simModel: ['wing', 'x32', 'xair'],
 };
 
 /**

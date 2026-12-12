@@ -1,8 +1,8 @@
 // Types shared by the server and the web interface.
 
 /** Which family of console the server drives. */
-export type ConsoleKind = 'wing' | 'x32' | 'sim';
-export type SimModel = 'wing' | 'x32';
+export type ConsoleKind = 'wing' | 'x32' | 'xair' | 'sim';
+export type SimModel = 'wing' | 'x32' | 'xair';
 
 export type StripKind = 'ch' | 'aux' | 'bus' | 'mtx';
 
@@ -134,7 +134,7 @@ export interface ClientPresence {
 }
 
 export interface ScanResult extends ConsoleIdentity {
-  kind: 'wing' | 'x32';
+  kind: 'wing' | 'x32' | 'xair';
 }
 
 export interface LogLine {

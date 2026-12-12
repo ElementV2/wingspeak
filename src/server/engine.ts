@@ -8,6 +8,7 @@ import { Driver, type ConsoleChange, type DriverHost } from './drivers/driver.ts
 import { SimDriver } from './drivers/sim.ts';
 import { WingDriver } from './drivers/wing.ts';
 import { X32Driver } from './drivers/x32.ts';
+import { XAirDriver } from './drivers/xair.ts';
 import { scanConsoles } from './discovery.ts';
 import { resolveNic } from './network.ts';
 import { computeRouting, type Desired } from './routing.ts';
@@ -107,6 +108,7 @@ export class Engine implements DriverHost {
     const opts = { ip: s.ip.trim(), wingSubscribe: s.wingSubscribe, localAddress: () => resolveNic(this.data.settings.nic)?.address };
     if (s.consoleKind === 'sim') this.driver = new SimDriver(this, s.simModel);
     else if (s.consoleKind === 'wing') this.driver = new WingDriver(this, opts);
+    else if (s.consoleKind === 'xair') this.driver = new XAirDriver(this, opts);
     else this.driver = new X32Driver(this, opts);
     if (s.consoleKind !== 'sim' && !opts.ip) {
       this.driver.info = { ...this.driver.info, status: 'off', error: 'Indiquez l’adresse IP de la console' };

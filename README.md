@@ -5,7 +5,7 @@
 **L'intercom de toute l'équipe, directement dans la console son.**
 
 Des groupes de discussion, sans boîtier ni serveur audio :
-WingSpeak règle pour vous les envois de votre Behringer WING ou X32 / M32.
+WingSpeak règle pour vous les envois de votre Behringer WING, X32 / M32 ou XR / MR (X Air).
 
 [**Télécharger pour Windows**](https://github.com/ElementV2/wingspeak/releases/latest) · [Prise en main](#prise-en-main) · [Compatibilité](#compatibilité)
 
@@ -63,15 +63,17 @@ Elle se range dans la zone de notification, peut démarrer avec Windows, et se m
 
 ## Compatibilité
 
-| | Behringer WING · WING Compact · WING Rack | Behringer X32 · Midas M32 (toutes versions) |
-|---|---|---|
-| Connexion | OSC, UDP 2223 | OSC, UDP 10023 |
-| Micros | 40 voies + 8 aux | 32 voies + 8 aux |
-| Écoutes | 16 bus + 8 matrices | 16 bus |
-| Stéréo | lue sur la console | bus liés = une écoute stéréo, voies liées = un micro stéréo |
+| | Behringer WING · WING Compact · WING Rack | Behringer X32 · Midas M32 (toutes versions) | Behringer XR12 · XR16 · XR18 · X18 · Midas MR12 · MR18 |
+|---|---|---|---|
+| Connexion | OSC, UDP 2223 | OSC, UDP 10023 | OSC, UDP 10024 |
+| Micros | 40 voies + 8 aux | 32 voies + 8 aux | 12 ou 16 voies + aux/USB |
+| Écoutes | 16 bus + 8 matrices | 16 bus | 2, 4 ou 6 bus selon le modèle |
+| Stéréo | lue sur la console | bus liés = une écoute stéréo, voies liées = un micro stéréo | comme la X32 |
+
+Les XR / MR n’ont pas d’interrupteur par envoi : un envoi coupé y est mis à −∞, et WingSpeak lui rend son niveau quand il se rouvre.
 
 - Connexion **directe par l'adresse IP** de la console, ou **Rechercher** pour la trouver sur le réseau. Aucun logiciel tiers à installer.
-- Pas de console sous la main ? Le **simulateur** (WING ou X32) permet de tout préparer à l'avance.
+- Pas de console sous la main ? Le **simulateur** (WING, X32 ou XR18) permet de tout préparer à l'avance.
 - **WING et Companion** : la WING n'accepte qu'un abonnement OSC à la fois. Par défaut, WingSpeak le laisse libre et relit la console toutes les quelques secondes. **Retour instantané** le prend si rien d'autre n'en a besoin.
 
 ## Installation
@@ -83,7 +85,7 @@ Elle se range dans la zone de notification, peut démarrer avec Windows, et se m
 
 ## Prise en main
 
-1. **Console** : choisissez WING ou X32 / M32, puis **Rechercher** ou tapez son adresse IP.
+1. **Console** : choisissez WING, X32 / M32 ou XR / MR, puis **Rechercher** ou tapez son adresse IP.
 2. **Créer depuis les noms** prépare l'équipe. Sinon, **Nouvelle personne**, ou glissez une voie de la colonne Console dans un groupe.
 3. **Nouveau groupe**, puis glissez les personnes d'un groupe à l'autre. Hors groupe, on n'entend personne.
 4. Partagez **l'adresse** affichée dans la fenêtre de WingSpeak : chacun l'ouvre et choisit son nom.
@@ -107,7 +109,7 @@ bun install
 bun run dev          # serveur (port 8080) + interface Vite sur http://localhost:5173
                      # fenêtre du lanceur : http://localhost:5173/?launcher=dev
 bun run demo         # remplit le simulateur avec une équipe de démonstration (--port=…, --pin=…)
-bun test             # tests (moteur, pilotes WING et X32 contre de fausses consoles)
+bun test             # tests (moteur, pilotes WING, X32 et X Air contre de fausses consoles)
 bun run typecheck
 bun run build        # dist\app\WingSpeak.exe et dist\installer\WingSpeak-Setup-x.y.z.exe (Inno Setup 6)
 ```
@@ -122,4 +124,4 @@ Les données (personnes, groupes, configurations, options) sont dans `%APPDATA%\
 - Icônes : [Lucide](https://lucide.dev) (ISC).
 - Police : [Inter](https://rsms.me/inter/) (SIL Open Font License), utilisée quand SF Pro n'est pas installée.
 
-<sub>WingSpeak est un projet indépendant, sans lien avec Behringer, Midas ou Music Tribe. WING, X32 et M32 sont des marques de leurs propriétaires.</sub>
+<sub>WingSpeak est un projet indépendant, sans lien avec Behringer, Midas ou Music Tribe. WING, X32, M32, X Air, XR et MR sont des marques de leurs propriétaires.</sub>

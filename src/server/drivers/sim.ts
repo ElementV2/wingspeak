@@ -38,6 +38,13 @@ export class SimDriver extends Driver {
         mixes: [...make('bus', 16, 'Bus', ear, (n) => n === 1 || n === 11 || n === 12),
           ...make('mtx', 8, 'Mtx', (n) => (n === 1 ? 'Enregistreur' : ''), () => true)],
       };
+    } else if (model === 'xair') {
+      // XR18: 16 channels, the stereo aux in 17-18, 6 buses (5-6 linked).
+      this.topology = {
+        sources: [...make('ch', 16, 'Ch', (n) => (n === 15 ? 'Talkback' : crew(n)), () => false),
+          makeStrip('aux', 1, 'Aux / USB', { name: 'Musique', color: color(1), stereo: true })],
+        mixes: make('bus', 6, 'Bus', (n) => (n === 5 ? 'Enregistreur' : ear(n)), (n) => n >= 5),
+      };
     } else {
       this.topology = {
         sources: [...make('ch', 32, 'Ch', (n) => (n === 15 ? 'Talkback' : n === 31 ? 'Playback' : crew(n)), (n) => n >= 31),
@@ -49,12 +56,10 @@ export class SimDriver extends Driver {
 
   start() {
     this.setInfo({ status: 'connecting', error: null });
-    this.host.log('info', `Simulateur ${this.model === 'wing' ? 'WING' : 'X32'} démarré`);
+    const look = { wing: ['WING', 'WING Compact (simulée)', '3.1.0'], x32: ['X32', 'X32 (simulée)', '4.06'], xair: ['XR18', 'XR18 (simulée)', '1.22'] }[this.model];
+    this.host.log('info', `Simulateur ${look[0]} démarré`);
     this.timers.push(setTimeout(() => {
-      this.setInfo({
-        status: 'online', model: this.model === 'wing' ? 'WING Compact (simulée)' : 'X32 (simulée)',
-        name: 'Simulateur', firmware: this.model === 'wing' ? '3.1.0' : '4.06', rttMs: 1,
-      });
+      this.setInfo({ status: 'online', model: look[1], name: 'Simulateur', firmware: look[2], rttMs: 1 });
       this.changed('topology');
     }, 250));
     this.timers.push(setTimeout(() => this.setInfo({ ready: true }), 500));
