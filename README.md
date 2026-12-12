@@ -27,7 +27,9 @@ Plateau, caméras, lumière, régie : chacun parle à qui il doit, sans un seul 
 
 ### Tout se fait à la souris
 
-Glissez une personne d'un groupe à l'autre, glissez une voie de la console sur quelqu'un pour lui donner ce micro ou cette écoute. **Créer depuis les noms** prépare toute l'équipe d'un clic, en associant chaque voie à l'écoute qui porte son nom (« Réal » ↔ « Ear Réal »).
+Glissez une personne d'un groupe à l'autre, glissez une voie de la console sur quelqu'un pour lui donner ce micro ou cette écoute. **Créer depuis les noms** prépare toute l'équipe d'un clic, en associant chaque voie à l'écoute qui porte son nom (« Réal » ↔ « Ear Réal »). La recherche ignore les accents : « real » trouve « Réal ».
+
+Au clavier aussi : **Espace** saisit une personne, les flèches la déplacent, **Espace** la dépose (Échap annule). Sur téléphone, un appui long la saisit.
 
 ### Chacun se reconnaît en arrivant
 
@@ -39,7 +41,7 @@ La régie prépare l'équipe ; chacun ouvre l'adresse sur son téléphone ou son
 
 <img src="docs/images/participant.png" alt="La vue d'un participant : sa barre en haut, son groupe entouré, et le clic droit sur une personne pour régler son volume" width="100%">
 
-- **Clic droit sur quelqu'un** : son volume dans *mon* casque uniquement, ou « Ne plus l'entendre ». Réglable même pour quelqu'un d'un autre groupe : le niveau est déjà en place quand on se retrouve.
+- **Clic droit sur quelqu'un** (un appui sur téléphone) : son volume dans *mon* casque uniquement, ou « Ne plus entendre… ». Réglable même pour quelqu'un d'un autre groupe : le niveau est déjà en place quand on se retrouve.
 - **Micro** et **casque** coupés d'un bouton ; couper son casque coupe aussi son micro.
 - **M'entendre** : sa propre voix dans son casque, au niveau voulu.
 - **Parle à tous** : le talkback de la régie s'entend dans tous les groupes.
@@ -49,7 +51,29 @@ La régie prépare l'équipe ; chacun ouvre l'adresse sur son téléphone ou son
 - WingSpeak ne touche **qu'aux envois des micros vers les écoutes attribuées**, au volume et au mute de ces écoutes. Les voies, la face et la façade ne bougent jamais.
 - **Garder la console alignée** remet aussitôt un envoi géré que quelqu'un a modifié sur la table, ou qu'une scène a rappelé.
 - **Passer les envois en pré-fader**, pour que les faders de la face n'agissent pas sur les intercoms. Sur X32, où le réglage pré/post se fait par paire de bus, WingSpeak prévient avant de toucher un bus voisin.
-- Le **journal** montre chaque envoi écrit et chaque changement venu de la table, en direct.
+- Le **journal** montre chaque envoi écrit et chaque changement venu de la table, en direct. Un envoi que la console refuse y est signalé après trois essais, sans être renvoyé en boucle.
+
+### Fait pour le direct
+
+- **Rien ne part par erreur.** Supprimer une personne ou un groupe occupé, charger une configuration ou retirer le code régie demande toujours une confirmation.
+- **La console décroche ?** Un bandeau le dit, et les changements faits entre-temps sont appliqués à son retour. Le serveur aussi : les navigateurs se reconnectent seuls, et une action faite pendant la coupure est signalée au lieu d'être perdue.
+- **Code régie protégé.** Après 5 codes faux, l'appareil doit patienter, de plus en plus longtemps : impossible de le deviner en essayant tous les codes. Une page d'un autre site ne peut pas piloter WingSpeak.
+- **Données à l'abri.** La configuration est écrite sur le disque à chaque changement, avec une copie de la précédente ; une coupure de courant ne la perd pas.
+- **Un seul WingSpeak à la fois** : un second double-clic ramène simplement la fenêtre ouverte. Si le serveur s'arrête, la fenêtre le signale avec l'emplacement du journal.
+
+### Un Stream Deck pour la régie
+
+<img src="docs/images/companion.png" alt="Options › Accès : le code régie et la section Stream Deck (Companion), avec le module à télécharger, l'adresse IP et le port à copier" width="400" align="right">
+
+Le module **WingSpeak pour Bitfocus Companion** se télécharge depuis **Options › Accès** ; l'adresse et le port à donner à Companion sont juste en dessous, prêts à copier.
+
+- **Actions** : couper ou rétablir le micro de quelqu'un, sa sourdine (casque et micro), « Parle à tous », le mettre dans un groupe.
+- **Presets** : une page par personne et un bouton par groupe, couleurs déjà réglées ; plus « Tous les micros » et « Toutes les sourdines ».
+- **Retour** : les boutons s'allument selon l'état réel (micro coupé, sourdine, groupe actuel) et suivent les renommages. Une personne supprimée passe en gris ; recréée sous le même nom, ses boutons la retrouvent.
+
+Companion parle à WingSpeak, pas à la console : il ne prend pas l'abonnement OSC de la WING.
+
+<br clear="right">
 
 ### Une petite fenêtre sur le PC régie
 
@@ -74,7 +98,7 @@ Les XR / MR n’ont pas d’interrupteur par envoi : un envoi coupé y est mis �
 
 - Connexion **directe par l'adresse IP** de la console, ou **Rechercher** pour la trouver sur le réseau. Aucun logiciel tiers à installer.
 - Pas de console sous la main ? Le **simulateur** (WING, X32 ou XR18) permet de tout préparer à l'avance.
-- **WING et Companion** : la WING n'accepte qu'un abonnement OSC à la fois. Par défaut, WingSpeak le laisse libre et relit la console toutes les quelques secondes. **Retour instantané** le prend si rien d'autre n'en a besoin.
+- **WING et autres logiciels OSC** : la WING n'accepte qu'un abonnement OSC à la fois (par exemple celui du module WING de Companion). Par défaut, WingSpeak le laisse libre et relit la console toutes les quelques secondes. **Retour instantané** le prend si rien d'autre n'en a besoin.
 
 ## Installation
 
@@ -90,15 +114,15 @@ Les XR / MR n’ont pas d’interrupteur par envoi : un envoi coupé y est mis �
 3. **Nouveau groupe**, puis glissez les personnes d'un groupe à l'autre. Hors groupe, on n'entend personne.
 4. Partagez **l'adresse** affichée dans la fenêtre de WingSpeak : chacun l'ouvre et choisit son nom.
 
-**Régie et participants.** Chacun gère tout seul ce qui le concerne : son micro, son casque, le volume de chacun, ses groupes. Le **code régie** donne en plus la main sur tout le monde : déplacer, attribuer les micros et les écoutes, et les options. Tant qu'aucun code n'est défini, tout le monde est régie.
+**Régie et participants.** Chacun gère tout seul ce qui le concerne : son micro, son casque, le volume de chacun, ses groupes. Le **code régie** donne en plus la main sur tout le monde : déplacer, attribuer les micros et les écoutes, et les options. Tant qu'aucun code n'est défini, tout le monde est régie. En arrivant, « Je suis à la régie » demande le code. Le code se définit, se change ou se retire dans **Options › Accès** (ou l'onglet **Accès** de la fenêtre WingSpeak).
 
-**Réseau.** WingSpeak écoute sur le port **7300** (modifiable dans la fenêtre) et en prend un autre tout seul s'il est déjà occupé. Sur un PC à plusieurs cartes, choisissez celle du réseau de la console et des participants.
+**Réseau.** WingSpeak écoute sur le port **7300** (modifiable dans la fenêtre) et en prend un autre tout seul si une autre application l'occupe. Sur un PC à plusieurs cartes, choisissez celle du réseau de la console et des participants.
 
-**Configurations.** Enregistrez la disposition d'un spectacle (personnes, micros, écoutes, groupes) et rechargez-la la prochaine fois.
+**Configurations.** Enregistrez la disposition d'un spectacle (personnes, micros, écoutes, groupes) et rechargez-la la prochaine fois. Charger remplace la disposition de tout le monde : WingSpeak demande confirmation.
 
 ## Mises à jour
 
-À chaque lancement, puis toutes les 12 heures, WingSpeak regarde s'il existe une nouvelle version. La régie voit un bandeau : **Mettre à jour**, **Plus tard** ou **Ignorer cette version**. L'installateur est téléchargé, vérifié (taille et empreinte SHA-256), puis WingSpeak redémarre ; les navigateurs ouverts se reconnectent seuls.
+À chaque lancement, puis toutes les 12 heures, WingSpeak regarde s'il existe une nouvelle version. La régie voit un bandeau : **Mettre à jour**, **Plus tard** ou **Ignorer cette version**. L'installateur est téléchargé, vérifié (taille et empreinte SHA-256 publiées par GitHub ; sans empreinte, rien n'est installé), puis WingSpeak redémarre ; les navigateurs ouverts se reconnectent seuls.
 
 ## Développement
 
@@ -109,14 +133,14 @@ bun install
 bun run dev          # serveur (port 8080) + interface Vite sur http://localhost:5173
                      # fenêtre du lanceur : http://localhost:5173/?launcher=dev
 bun run demo         # remplit le simulateur avec une équipe de démonstration (--port=…, --pin=…)
-bun test             # tests (moteur, pilotes WING, X32 et X Air contre de fausses consoles)
+bun test             # tests (moteur, pilotes WING, X32 et X Air contre de fausses consoles, sécurité, interface) : une dizaine de secondes
 bun run typecheck
 bun run build        # dist\app\WingSpeak.exe et dist\installer\WingSpeak-Setup-x.y.z.exe (Inno Setup 6)
 ```
 
 Publier une version : changez `version` dans `package.json`, écrivez ses notes dans `docs/releases/vX.Y.Z.md` (elles s'affichent dans le bandeau de mise à jour), committez, puis poussez le tag correspondant (`git tag vX.Y.Z && git push origin vX.Y.Z`). Le workflow **Release** construit l'installateur et publie la release.
 
-Les données (personnes, groupes, configurations, options) sont dans `%APPDATA%\WingSpeak\wingspeak.json`, le journal dans `wingspeak.log` à côté.
+Les données (personnes, groupes, configurations, options) sont dans `%APPDATA%\WingSpeak\wingspeak.json`, avec la copie précédente `wingspeak.json.bak` ; le journal est dans `wingspeak.log` à côté (et le précédent dans `wingspeak.log.1`).
 
 ## Remerciements
 

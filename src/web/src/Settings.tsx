@@ -237,34 +237,40 @@ export function AccessTab({ hasPin }: { hasPin: boolean }) {
   const confirm = useConfirm();
   // Spaces around do not count (the unlock sheet trims what is typed the same way).
   const code = pin.trim();
-  const save = () => {
-    updateSettings({ pin: code });
-    patchIdentity({ pin: code }); // keep this browser in régie with the new code
+  const apply = (next: string) => {
+    updateSettings({ pin: next });
+    patchIdentity({ pin: next }); // keep this browser in régie with the new code
     setPin('');
-    toast('info', code ? 'Code régie enregistré' : 'Code régie retiré');
+    toast('info', next ? 'Code régie enregistré' : 'Code régie retiré');
   };
+  // Removing it opens the régie to everyone: its own button, always asked first.
+  const remove = () => confirm.ask({
+    title: 'Retirer le code régie ?',
+    text: 'Tous ceux qui ouvrent l’adresse auront les droits de la régie : déplacer tout le monde, attribuer les micros et les écoutes, changer les options.',
+    confirm: 'Retirer le code',
+    danger: true,
+    onConfirm: () => apply(''),
+  });
   return (
     <>
       <section className="section">
         <div className="section-title">Régie</div>
         <form className="group" onSubmit={(e) => {
           e.preventDefault();
-          if (code || !hasPin) return save();
-          confirm.ask({
-            title: 'Retirer le code régie ?',
-            text: 'Tous ceux qui ouvrent l’adresse auront les droits de la régie : déplacer tout le monde, attribuer les micros et les écoutes, changer les options.',
-            confirm: 'Retirer le code',
-            danger: true,
-            onConfirm: save,
-          });
+          if (code) apply(code);
         }}>
-          <SettingRow label="Code régie" hint={hasPin ? 'Un code protège la régie.' : 'Aucun code : tout le monde a les droits de la régie.'}>
+          <SettingRow label={hasPin ? 'Changer le code' : 'Code régie'} hint={hasPin ? 'Un code protège la régie.' : 'Aucun code : tout le monde a les droits de la régie.'}>
             <span className="row-end">
               <input className="field" type="password" placeholder={hasPin ? 'Nouveau code' : 'Code'} value={pin} maxLength={64}
-                autoComplete="new-password" onChange={(e) => setPin(e.target.value)} aria-label="Nouveau code régie" />
-              <button type="submit" className="btn" disabled={!code && !hasPin}>{code || !hasPin ? 'Enregistrer' : 'Retirer…'}</button>
+                autoComplete="new-password" onChange={(e) => setPin(e.target.value)} aria-label={hasPin ? 'Nouveau code régie' : 'Code régie'} />
+              <button type="submit" className="btn" disabled={!code}>Enregistrer</button>
             </span>
           </SettingRow>
+          {hasPin && (
+            <SettingRow label="Retirer le code" hint="Tout le monde aura de nouveau les droits de la régie.">
+              <button type="button" className="btn" onClick={remove}>Retirer le code…</button>
+            </SettingRow>
+          )}
         </form>
         {confirm.sheet}
         <p className="note">
