@@ -1,5 +1,6 @@
-// The few Win32 calls the launcher window needs: a title bar that matches the page (FluxOMT's
-// colours), the app icon, centring, and bringing an existing window back to the front.
+// The few Win32 calls WingSpeak needs: a title bar that matches the page (FluxOMT's colours), the
+// app icon, centring, bringing an existing window back to the front, the single-instance lock,
+// watching the server's process, and a message box for errors no window can show.
 import { dlopen, FFIType, JSCallback, ptr, type Pointer } from 'bun:ffi';
 import { spawnSync } from 'node:child_process';
 
@@ -31,7 +32,24 @@ function openUser32() {
     PostMessageW: { args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i32 },
     GetCursorPos: { args: [FFIType.ptr], returns: FFIType.i32 },
     GetSystemMetrics: { args: [FFIType.i32], returns: FFIType.i32 },
+    MessageBoxW: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u32], returns: FFIType.i32 },
+    SetTimer: { args: [FFIType.ptr, FFIType.u64, FFIType.u32, FFIType.ptr], returns: FFIType.u64 },
+    KillTimer: { args: [FFIType.ptr, FFIType.u64], returns: FFIType.i32 },
   });
+}
+
+let kernel32: ReturnType<typeof openKernel32> | null = null;
+function openKernel32() {
+  return dlopen('kernel32.dll', {
+    CreateMutexW: { args: [FFIType.ptr, FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+    ReleaseMutex: { args: [FFIType.ptr], returns: FFIType.i32 },
+    OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
+    WaitForSingleObject: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.u32 },
+    CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+  });
+}
+function k32() {
+  return (kernel32 ??= openKernel32()).symbols;
 }
 
 function openDwm() {
@@ -273,3 +291,66 @@ export function lockWindowSize(hwnd: Pointer) {
 }
 
 export const SC_MAXIMIZE = 0xf030;
+
+// ───────────── one instance, process watching, messages without a window ─────────────
+
+const WAIT_OBJECT_0 = 0;
+const WAIT_ABANDONED = 0x80;
+const WAIT_TIMEOUT = 0x102;
+
+/**
+ * Takes the named mutex if no other process holds it. A held mutex is released by Windows when its
+ * process ends, even after a crash (the next one then gets it "abandoned": ours all the same), so
+ * there is never a stale lock to clean up. Ownership belongs to the calling thread, Bun's JS thread,
+ * which lives as long as the process. Null: another process holds it; throws when Windows refuses.
+ */
+export function lockMutex(name: string): Pointer | null {
+  const k = k32();
+  const handle = k.CreateMutexW(null, 0, ptr(wide(name))) as Pointer | null;
+  if (!handle) throw new Error(`CreateMutexW(${name}) a échoué`);
+  const r = k.WaitForSingleObject(handle, 0);
+  if (r === WAIT_OBJECT_0 || r === WAIT_ABANDONED) return handle;
+  k.CloseHandle(handle);
+  if (r === WAIT_TIMEOUT) return null;
+  throw new Error(`WaitForSingleObject(${name}) : ${r}`);
+}
+
+export function unlockMutex(handle: Pointer) {
+  const k = k32();
+  k.ReleaseMutex(handle);
+  k.CloseHandle(handle);
+}
+
+/** A handle to wait on another process's end (null if it is already gone or out of reach). */
+export function openProcess(pid: number): Pointer | null {
+  return k32().OpenProcess(0x00100000 /* SYNCHRONIZE */, 0, pid) as Pointer | null;
+}
+
+/** Whether the process behind a handle from openProcess has ended (never blocks). */
+export function processEnded(handle: Pointer): boolean {
+  return k32().WaitForSingleObject(handle, 0) === WAIT_OBJECT_0;
+}
+
+export function closeHandle(handle: Pointer) {
+  k32().CloseHandle(handle);
+}
+
+export const WM_TIMER = 0x0113;
+
+/** WM_TIMER every `ms` to the window (seen by its subclassWindow handler, even while webview runs). */
+export function setTimer(hwnd: Pointer, id: number, ms: number) {
+  u32lib().SetTimer(hwnd, BigInt(id), ms, null);
+}
+
+export function killTimer(hwnd: Pointer, id: number) {
+  u32lib().KillTimer(hwnd, BigInt(id));
+}
+
+/**
+ * A Windows message box, in front of everything, waiting for OK. The only way to tell the user
+ * something when there is no console and no window (the .exe is a GUI program).
+ */
+export function messageBox(text: string, title: string, kind: 'error' | 'warning') {
+  const icon = kind === 'error' ? 0x10 : 0x30; // MB_ICONERROR, MB_ICONWARNING
+  u32lib().MessageBoxW(null, ptr(wide(text)), ptr(wide(title)), icon | 0x10000 | 0x40000); // SETFOREGROUND | TOPMOST
+}
