@@ -20,6 +20,14 @@ export function resolveNic(name: string): NetInterface | undefined {
   return listInterfaces().find((n) => n.name === name);
 }
 
+/** Whether `ip` is on this card's network. */
+export function onNetwork(nic: Pick<NetInterface, 'address' | 'netmask'>, ip: string): boolean {
+  const a = nic.address.split('.').map(Number);
+  const m = nic.netmask.split('.').map(Number);
+  const b = ip.split('.').map(Number);
+  return b.length === 4 && a.every((x, k) => (x & m[k]!) === (b[k]! & m[k]!));
+}
+
 export function broadcastOf(nic: Pick<NetInterface, 'address' | 'netmask'>): string {
   const ip = nic.address.split('.').map(Number);
   const mask = nic.netmask.split('.').map(Number);

@@ -95,6 +95,15 @@ export function ConsoleTab({ settings }: { settings: S }) {
           </div>
         ))}
       </div>
+      {settings.consoleKind === 'wing' && (
+        <div className="group">
+          <ToggleRow label="Liaison TCP native" on={settings.wingNative} onChange={(wingNative) => updateSettings({ wingNative })}
+            hint="Envoi et retour instantané par le protocole natif de la WING, sans toucher à l’OSC : Companion garde son abonnement. Si le TCP ne passe pas, WingSpeak bascule en OSC et revient au TCP dès que possible." />
+          <ToggleRow label="Retour instantané en OSC" on={settings.wingSubscribe}
+            onChange={(wingSubscribe) => updateSettings({ wingSubscribe })}
+            hint="Seulement quand la liaison passe par l’OSC. Prend l’unique abonnement OSC de la WING : laissez désactivé si Companion tourne en même temps (WingSpeak relit alors la console toutes les 3 s)." />
+        </div>
+      )}
       {info && (
         <div className="group">
           <SettingRow label="État">
@@ -103,6 +112,13 @@ export function ConsoleTab({ settings }: { settings: S }) {
               {info.rttMs !== null && info.status === 'online' ? ` · ${info.rttMs} ms` : ''}
             </span>
           </SettingRow>
+          {info.kind === 'wing' && info.link && (
+            <SettingRow label="Liaison">
+              <span className="secondary">
+                {info.link === 'tcp' ? 'TCP natif (port 2222)' : settings.wingNative ? 'OSC (repli, TCP indisponible)' : 'OSC (port 2223)'}
+              </span>
+            </SettingRow>
+          )}
           {info.model && <SettingRow label="Modèle"><span className="secondary">{info.model}{info.name ? ` · ${info.name}` : ''}</span></SettingRow>}
           {info.firmware && <SettingRow label="Firmware"><span className="secondary tnum">{info.firmware}</span></SettingRow>}
           {info.error && <SettingRow label="Erreur"><span className="error-text">{info.error}</span></SettingRow>}
@@ -114,7 +130,7 @@ export function ConsoleTab({ settings }: { settings: S }) {
       )}
       <p className="note">
         {settings.consoleKind === 'wing'
-          ? 'WING, WING Compact et WING Rack : OSC sur le port UDP 2223. Les 16 bus et les 8 matrices servent d’écoutes.'
+          ? 'WING, WING Compact et WING Rack : protocole natif sur le port TCP 2222 (16 clients au plus, WING Edit compris), OSC sur le port UDP 2223 en repli. Les 16 bus et les 8 matrices servent d’écoutes.'
           : settings.consoleKind === 'x32'
             ? 'X32 et M32 (toutes versions) : OSC sur le port UDP 10023. Les 16 bus servent d’écoutes ; des bus liés forment une écoute stéréo.'
             : settings.consoleKind === 'xair'
@@ -136,10 +152,6 @@ export function RoutingTab({ settings }: { settings: S }) {
         </div>
         <ToggleRow label="Garder la console alignée" on={settings.enforce} onChange={(enforce) => updateSettings({ enforce })}
           hint="Si un envoi géré par WingSpeak est modifié sur la table ou par une scène, il est remis aussitôt." />
-        {settings.consoleKind === 'wing' && (
-          <ToggleRow label="Retour instantané (WING)" on={settings.wingSubscribe} onChange={(wingSubscribe) => updateSettings({ wingSubscribe })}
-            hint="Reçoit chaque changement de la table immédiatement. La WING n’accepte qu’un seul abonnement OSC : laissez désactivé si Companion ou une autre application OSC tourne en même temps." />
-        )}
       </div>
       <div className="group">
         <SettingRow label="Passer les envois en pré-fader"

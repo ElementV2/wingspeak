@@ -379,6 +379,8 @@ button.row:focus-visible { box-shadow: inset var(--focus-ring); }
 /* The right-hand column of a settings row, as wide as a "wide" list: a field, a value, with a small
    button after it. Every row's control and its text start at the same place. */
 .row-end { width: var(--w-wide); flex: none; display: flex; align-items: center; gap: 8px; }
+/* Buttons at the end of a row, as wide as they are. */
+.row-actions { flex: none; display: flex; align-items: center; gap: 8px; }
 .row-end > .field, .row-end > .select { flex: 1; width: auto; }
 .row-end-text { flex: 1; min-width: 0; padding-left: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field.wider, .select.boxed.wider { width: 270px; }

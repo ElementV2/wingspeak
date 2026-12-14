@@ -1,19 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Server, ServerWebSocket, Subprocess, WebSocketHandler } from 'bun';
-import { NAME_MAX, type ClientMsg, type ClientPresence, type LogLine, type Role, type ServerMsg } from '../shared/types.ts';
+import { NAME_MAX, type ClientMsg, type ClientPresence, type LogLine, type Role, type ServerMsg, type SystemCheck, type SystemState } from '../shared/types.ts';
 import { DEV_SERVER_PORT } from '../shared/ports.ts';
 import { Engine, LOG_HISTORY, PermissionError, type Actor } from './engine.ts';
 import { DEFAULT_SETTINGS, Store, dataDir, parseData } from './store.ts';
 import { companionPush, companionRequest } from './companion.ts';
 import { Updater } from './updater.ts';
 import { autostartEnabled, setAutostart } from './autostart.ts';
-import { listInterfaces, resolveNic, sameHost } from './network.ts';
+import { listInterfaces, onNetwork, resolveNic, sameHost } from './network.ts';
 import { PinGuard } from './pin.ts';
 import { parseClientMsg } from './messages.ts';
 import { errorText } from '../shared/text.ts';
 import { WINDOW_TITLE, openBrowser } from './desktop.ts';
-import { focusWindow, messageBox } from './win32.ts';
+import { focusWindow, keepAwake, messageBox } from './win32.ts';
+import { RESULT_PLACEHOLDER, evaluate, fixScript, readSystem, runFixes, type CheckContext, type RawSystem } from './winsetup.ts';
 import { acquireInstanceLock, instanceLockName, releaseInstanceLock, waitForInstance } from './instance.ts';
 import pkg from '../../package.json';
 
@@ -304,6 +305,81 @@ function networkMsg(): ServerMsg {
   return { t: 'network', interfaces: listInterfaces(), urls: lanUrls(), port, portTaken };
 }
 
+// ───────────── Windows: firewall, network card, sleep ─────────────
+
+let system: SystemState = { supported: process.platform === 'win32', checking: false, fixing: false, checks: [], error: null };
+/** What the last check read: the fixes are built from it. */
+let systemRaw: RawSystem | null = null;
+let systemAgain = false;
+
+const SLEEP_CHECK: SystemCheck = {
+  id: 'sleep', ok: true, fixable: false, label: 'Mise en veille',
+  detail: 'Empêchée par WingSpeak tant qu’une console est en ligne (l’écran peut toujours s’éteindre).',
+};
+
+/** The console's network card: the one chosen, or the one on the console's network. */
+function consoleNic(): string {
+  const s = store.data.settings;
+  if (s.nic) return s.nic;
+  const ip = s.ip.trim();
+  if (s.consoleKind === 'sim' || !ip) return '';
+  return listInterfaces().find((n) => onNetwork(n, ip))?.name ?? '';
+}
+
+function systemContext(): CheckContext {
+  return { port, exe: compiled ? process.execPath : '', nic: consoleNic() };
+}
+
+function setSystem(patch: Partial<SystemState>) {
+  system = { ...system, ...patch };
+  broadcast({ t: 'system', state: system }, (c) => c.role === 'regie');
+}
+
+/** Reads what Windows needs (at start, after a change of port, card or console, on demand). */
+async function checkSystem() {
+  if (!system.supported) return;
+  if (system.checking || system.fixing) {
+    systemAgain = true;
+    return;
+  }
+  setSystem({ checking: true });
+  const ctx = systemContext();
+  const raw = await readSystem(ctx);
+  systemRaw = raw;
+  const checks: SystemCheck[] = raw
+    ? evaluate(raw, ctx)
+    : [{ id: 'read', ok: null, fixable: false, label: 'Vérifications Windows', detail: 'PowerShell n’a pas pu lire le pare-feu et la carte réseau.' }];
+  setSystem({ checking: false, checks: [...checks, SLEEP_CHECK] });
+  const bad = checks.filter((c) => c.ok === false);
+  if (bad.length) engine.log('error', `Windows : ${bad.map((c) => c.label).join(' · ')} (à corriger dans la fenêtre WingSpeak)`);
+  if (systemAgain) {
+    systemAgain = false;
+    void checkSystem();
+  }
+}
+
+/** Fixes everything fixable at once, as administrator (Windows asks the person at the PC). */
+async function fixSystem() {
+  if (!system.supported || system.fixing || system.checking || !systemRaw) return;
+  const ctx = systemContext();
+  const script = fixScript(system.checks, ctx, systemRaw, RESULT_PLACEHOLDER);
+  setSystem({ fixing: true, error: null });
+  const r = await runFixes(script);
+  const failed = r.done.filter((d) => d.startsWith('err:'));
+  const NAMES: Record<string, string> = {
+    firewall: `port ${ctx.port} ouvert dans le pare-feu`, firewallBlock: 'règles bloquant WingSpeak désactivées',
+    nicPower: 'mise en veille de la carte réseau désactivée', nicSaving: 'économie d’énergie Ethernet désactivée', nicRestart: 'carte réseau redémarrée',
+  };
+  for (const d of r.done) {
+    const [kind, id = '', ...rest] = d.split(':');
+    if (kind === 'ok') engine.log('info', `Windows : ${NAMES[id] ?? id}`);
+    else engine.log('error', `Windows : ${NAMES[id] ?? id} : échec (${rest.join(':').trim()})`);
+  }
+  if (r.error) engine.log('error', `Windows : ${r.error}`);
+  setSystem({ fixing: false, error: r.error ?? (failed.length ? 'Une partie des corrections a échoué : voir le Journal' : null) });
+  void checkSystem();
+}
+
 function send(c: Client, msg: ServerMsg) {
   c.ws.send(JSON.stringify(msg));
 }
@@ -372,6 +448,7 @@ function welcome(c: Client) {
   send(c, { t: 'state', state: engine.appState() });
   send(c, { t: 'console', ...engine.consoleView() });
   if (c.role === 'regie') send(c, { t: 'scan', running: engine.scanning, results: engine.scanResults });
+  if (c.role === 'regie') send(c, { t: 'system', state: system });
   send(c, { t: 'update', info: updater.info });
   send(c, networkMsg());
   queue('presence');
@@ -420,6 +497,14 @@ function onMessage(c: Client, msg: ClientMsg) {
     case 'open.browser':
       if (c.role === 'regie') openBrowser(dev ? 'http://localhost:5173' : `http://localhost:${port}`);
       return;
+    case 'system.check':
+      if (c.role === 'regie') void checkSystem();
+      return;
+    case 'system.fix':
+      // Windows asks for the administrator's consent on this PC: only from its own window.
+      if (c.launcher) void fixSystem();
+      else send(c, { t: 'toast', kind: 'error', text: 'À faire depuis la fenêtre WingSpeak du PC régie' });
+      return;
     case 'update.check':
     case 'update.install':
     case 'update.skip':
@@ -458,6 +543,7 @@ function onMessage(c: Client, msg: ClientMsg) {
   const s = store.data.settings;
   if (s.autoUpdate !== before.autoUpdate) updater.setAutomatic(s.autoUpdate);
   if (s.nic !== before.nic) broadcast(networkMsg());
+  if ((['nic', 'ip', 'consoleKind', 'port'] as const).some((k) => s[k] !== before[k])) setTimeout(() => void checkSystem(), 300);
   if (s.pin !== before.pin) recomputeRoles();
   if (s.port !== before.port) movePort(s.port, c);
   if (s.autostart !== before.autostart && (!compiled || !setAutostart(s.autostart, process.execPath))) {
@@ -557,7 +643,11 @@ function isLoopback(ip: string | undefined) {
 
 engine = new Engine(store, {
   state: () => queue('state'),
-  console: () => queue('console'),
+  console: () => {
+    queue('console');
+    const info = engine?.driver?.info;
+    keepAwake(!!info && info.kind !== 'sim' && info.status === 'online');
+  },
   log: (lines: LogLine[]) => {
     for (const l of lines) if (l.dir === 'error' || l.dir === 'info') console.log(`[${l.dir}] ${l.text}`);
     broadcast({ t: 'log', lines }, (c) => c.wantsLog && c.role === 'regie');
@@ -588,6 +678,7 @@ if ((!dev && !args.includes('--no-window')) || args.includes('--launcher')) {
   openWindow(args.includes('--startup') && store.data.settings.startMinimized);
 }
 started = true;
+void checkSystem();
 
 function shutdown() {
   if (quitting) return;

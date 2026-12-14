@@ -44,6 +44,8 @@ export interface ConsoleInfo extends ConsoleIdentity {
   ready: boolean;    // first full read finished
   rttMs: number | null;
   error: string | null;
+  /** How the app talks to it: OSC over UDP, or the WING's native TCP (null: not said, the simulator). */
+  link: 'tcp' | 'osc' | null;
 }
 
 export interface Person {
@@ -77,7 +79,8 @@ export interface Settings {
   hearSelfDefault: boolean;
   defaultMicDb: number;
   enforce: boolean;           // put managed sends back when someone changes them on the desk
-  wingSubscribe: boolean;     // instant feedback on WING, takes the single OSC subscription
+  wingNative: boolean;        // WING over its native TCP (instant feedback, OSC left to others); OSC if it fails
+  wingSubscribe: boolean;     // WING over OSC only: instant feedback, takes the single OSC subscription
   autoUpdate: boolean;        // look for a new release when the app starts
   autostart: boolean;         // start WingSpeak with Windows (the Run key, read back at start-up)
   startMinimized: boolean;    // when started with Windows, only the icon in the notification area
@@ -171,7 +174,30 @@ export type ClientMsg =
   | { t: 'update.check' }
   | { t: 'update.install' }
   | { t: 'update.skip' }
-  | { t: 'open.browser' };
+  | { t: 'open.browser' }
+  | { t: 'system.check' }
+  | { t: 'system.fix' };
+
+/** One thing Windows needs for a show (firewall, network card), as the launcher shows it. */
+export interface SystemCheck {
+  id: string;
+  /** null: could not be told. */
+  ok: boolean | null;
+  /** WingSpeak can fix it (as administrator, one prompt for all). */
+  fixable: boolean;
+  label: string;
+  detail: string;
+}
+
+export interface SystemState {
+  /** Windows only. */
+  supported: boolean;
+  checking: boolean;
+  fixing: boolean;
+  checks: SystemCheck[];
+  /** The last fix's failure ("Autorisation administrateur refusée"…), cleared by the next one. */
+  error: string | null;
+}
 
 /** Messages from the server to a browser. */
 export type ServerMsg =
@@ -186,6 +212,7 @@ export type ServerMsg =
   /** Pre-fader would also change mixes nobody uses here (X32: the tap is shared by a pair of buses). */
   | { t: 'prepare.confirm'; sends: number; neighbours: string[] }
   | { t: 'network'; interfaces: NetInterface[]; urls: string[]; port: number; portTaken: number | null }
+  | { t: 'system'; state: SystemState }
   | { t: 'toast'; kind: 'info' | 'error'; text: string };
 
 /** Longest name of a person, a group or a configuration. */

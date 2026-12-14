@@ -46,6 +46,7 @@ function openKernel32() {
     OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
     WaitForSingleObject: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.u32 },
     CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+    SetThreadExecutionState: { args: [FFIType.u32], returns: FFIType.u32 },
   });
 }
 function k32() {
@@ -350,6 +351,23 @@ export function killTimer(hwnd: Pointer, id: number) {
  * A Windows message box, in front of everything, waiting for OK. The only way to tell the user
  * something when there is no console and no window (the .exe is a GUI program).
  */
+let awake = false;
+/**
+ * Keeps Windows from going to sleep (the screen may still turn off) while a console is online: a
+ * show PC asleep cuts everyone's talkback. Called from the server's main thread, which never ends.
+ */
+export function keepAwake(on: boolean) {
+  if (on === awake || process.platform !== 'win32') return;
+  awake = on;
+  const ES_CONTINUOUS = 0x80000000;
+  const ES_SYSTEM_REQUIRED = 0x00000001;
+  try {
+    k32().SetThreadExecutionState(on ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+  } catch {
+    /* not on this Windows: sleep stays as the user set it */
+  }
+}
+
 export function messageBox(text: string, title: string, kind: 'error' | 'warning') {
   const icon = kind === 'error' ? 0x10 : 0x30; // MB_ICONERROR, MB_ICONWARNING
   u32lib().MessageBoxW(null, ptr(wide(text)), ptr(wide(title)), icon | 0x10000 | 0x40000); // SETFOREGROUND | TOPMOST

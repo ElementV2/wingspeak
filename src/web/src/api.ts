@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type {
-  AppState, ClientMsg, ClientPresence, ConsoleInfo, LogLine, NetInterface, Person, Role, ScanResult, ServerMsg, Topology, UpdateInfo,
+  AppState, ClientMsg, ClientPresence, ConsoleInfo, LogLine, NetInterface, Person, Role, ScanResult, ServerMsg, SystemState, Topology, UpdateInfo,
 } from '../../shared/types.ts';
 
 export const APP_VERSION = __APP_VERSION__;
@@ -33,6 +33,8 @@ export interface Snap {
   prepareConfirm: { sends: number; neighbours: string[] } | null;
   urls: string[];
   interfaces: NetInterface[];
+  /** What Windows needs (firewall, network card): the régie only. */
+  system: SystemState | null;
   state: AppState | null;
   console: { info: ConsoleInfo; topology: Topology } | null;
   presence: ClientPresence[];
@@ -76,6 +78,7 @@ let snap: Snap = {
   prepareConfirm: null,
   urls: [],
   interfaces: [],
+  system: null,
   state: null,
   console: null,
   presence: [],
@@ -214,6 +217,9 @@ function onMessage(m: ServerMsg) {
     case 'network':
       set({ interfaces: m.interfaces, urls: m.urls, port: m.port, portTaken: m.portTaken });
       return;
+    case 'system':
+      set({ system: m.state });
+      return;
     case 'prepare.confirm':
       set({ prepareConfirm: { sends: m.sends, neighbours: m.neighbours } });
       return;
@@ -257,6 +263,14 @@ export function movePerson(id: string, roomId: string | null) {
 }
 
 /** Pre-fader for the sends in use: asked again with `confirm` once the user accepted the warning. */
+export function checkSystem() {
+  send({ t: 'system.check' });
+}
+
+export function fixSystem() {
+  send({ t: 'system.fix' });
+}
+
 export function prepareSends(confirm = false) {
   set({ prepareConfirm: null });
   send({ t: 'console.prepare', confirm });

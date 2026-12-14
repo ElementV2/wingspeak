@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: StoredSettings = {
   hearSelfDefault: true,
   defaultMicDb: 0,
   enforce: true,
+  wingNative: true,
   wingSubscribe: false,
   autoUpdate: true,
   autostart: false,

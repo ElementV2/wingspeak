@@ -42,6 +42,8 @@ export interface DriverTiming {
 
 export interface DriverOptions extends DriverTiming {
   ip: string;
+  /** WING: native TCP first (OSC when it cannot be had). */
+  wingNative?: boolean;
   wingSubscribe: boolean;
   port?: number; // tests only: the console's fixed port otherwise
   /** The address of the network card to send from (VLAN of the console), asked again at each reconnection. */
@@ -76,7 +78,7 @@ export abstract class Driver {
 
   constructor(protected host: DriverHost, kind: ConsoleKind, ip: string) {
     this.info = {
-      status: 'off', kind, model: '', name: '', ip, firmware: '', ready: false, rttMs: null, error: null,
+      status: 'off', kind, model: '', name: '', ip, firmware: '', ready: false, rttMs: null, error: null, link: null,
     };
   }
 

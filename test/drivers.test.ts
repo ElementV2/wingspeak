@@ -15,7 +15,7 @@ const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach((c) => c()));
 
 /** A driver's options against a fake console on this port, with the test timings. */
-const opts = (port: number): DriverOptions => ({ ip: '127.0.0.1', wingSubscribe: false, port, localAddress: () => '127.0.0.1', ...FAST });
+const opts = (port: number): DriverOptions => ({ ip: '127.0.0.1', wingNative: false, wingSubscribe: false, port, localAddress: () => '127.0.0.1', ...FAST });
 /** Long enough for a written send to have been read back. */
 const READ_BACK = FAST.verifyMs! * 4;
 /** Long enough for anything still to come (a read-back, a retry) to have come. */

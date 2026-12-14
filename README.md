@@ -77,7 +77,7 @@ Companion parle à WingSpeak, pas à la console : il ne prend pas l'abonnement O
 
 ### Une petite fenêtre sur le PC régie
 
-<img src="docs/images/lanceur.png" alt="La fenêtre de WingSpeak sur le PC régie : état de la console, personnes et groupes, réseau et adresse à partager" width="400" align="right">
+<img src="docs/images/lanceur.png" alt="La fenêtre de WingSpeak sur le PC régie : état de la console, personnes et groupes, réseau et adresse à partager, vérifications Windows (pare-feu, carte réseau, veille)" width="400" align="right">
 
 WingSpeak est une application Windows autonome : un double-clic et le serveur tourne. Sa fenêtre résume l'essentiel (console, personnes, connectés), donne **l'adresse à partager** et le choix de la carte réseau, et rassemble les réglages, les configurations enregistrées, le code régie, les mises à jour et le journal.
 
@@ -98,7 +98,8 @@ Les XR / MR n’ont pas d’interrupteur par envoi : un envoi coupé y est mis �
 
 - Connexion **directe par l'adresse IP** de la console, ou **Rechercher** pour la trouver sur le réseau. Aucun logiciel tiers à installer.
 - Pas de console sous la main ? Le **simulateur** (WING, X32 ou XR18) permet de tout préparer à l'avance.
-- **WING et autres logiciels OSC** : la WING n'accepte qu'un abonnement OSC à la fois (par exemple celui du module WING de Companion). Par défaut, WingSpeak le laisse libre et relit la console toutes les quelques secondes. **Retour instantané** le prend si rien d'autre n'en a besoin.
+- **WING : liaison TCP native** (port 2222). WingSpeak écrit, lit et reçoit chaque changement de la table en temps réel par le protocole natif de la WING, sans toucher à l'OSC : l'unique abonnement OSC reste à Companion. Si le TCP ne passe pas (16 clients déjà connectés, WING Edit compris), WingSpeak bascule en OSC (port 2223) sans coupure et revient au TCP dès que possible. En OSC, il relit la console toutes les 3 s, ou prend l'abonnement si **Retour instantané en OSC** est coché.
+- **Windows prêt pour le spectacle** : au lancement, la fenêtre WingSpeak vérifie le pare-feu (le port des participants ouvert, aucune règle qui bloque WingSpeak) et la carte réseau de la console (pas de mise en veille par Windows, pas d'économie d'énergie Ethernet). **Corriger…** règle tout d'un coup, avec une seule autorisation administrateur. Tant qu'une console est en ligne, le PC ne se met pas en veille.
 
 ## Installation
 

@@ -2,12 +2,25 @@ import { errorText } from '../shared/text.ts';
 import dgram from 'node:dgram';
 import { decode, encode, type OscArg, type OscMessage } from './osc.ts';
 
+/** What a driver talks to its console through: OSC over UDP, or the WING's native TCP (wingnative.ts). */
+export interface ConsoleLink {
+  /** A change to the console. */
+  write(address: string, args: OscArg[]): void;
+  /** A query (answered later through the link's message callback). */
+  read(address: string, args?: OscArg[]): void;
+  /** The ping, sent right away. */
+  now(address: string, args?: OscArg[]): void;
+  /** Drops the queries still waiting. */
+  clearReads(): void;
+  close(): void;
+}
+
 /**
  * One UDP socket talking OSC to one console. Writes go through a priority queue ahead of reads,
  * and a write to an address already waiting replaces it (a fader being dragged sends only its
  * latest value). Messages leave in small bursts so the console is never flooded.
  */
-export class OscLink {
+export class OscLink implements ConsoleLink {
   private sock: dgram.Socket;
   private high: { address: string; buf: Uint8Array }[] = [];
   private low: Uint8Array[] = [];

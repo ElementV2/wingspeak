@@ -3,16 +3,31 @@ import { WING_COLORS } from '../../shared/colors.ts';
 import { f, i, numArg, s, strArg, type OscArg, type OscMessage } from '../osc.ts';
 import { makeStrip, type DriverHost, type DriverOptions } from './driver.ts';
 import { parseWingId } from './identity.ts';
+import type { ConsoleLink } from '../udp.ts';
 import { OscDriver } from './oscdriver.ts';
+import { NativeLink, type NativeTiming } from './wingnative.ts';
 import { parseDb, parseNodeDump, parseNumber } from './wingnode.ts';
 
-// WING, WING Compact, WING Rack: OSC on UDP 2223.
+// WING, WING Compact, WING Rack. Two ways to talk to it, the same paths and values either way:
+// - native TCP 2222 (wingnative.ts), the default: writes, reads, and every change pushed by the
+//   console the moment it happens, without the single OSC subscription (left to Companion);
+// - OSC on UDP 2223 when TCP cannot be had (16 clients already, port blocked): node dumps are polled
+//   every few seconds, or with "Retour instantané" the OSC subscription is taken. TCP is tried
+//   again every 30 s and taken back as soon as it works.
 // Paths are 1-based without padding: /ch/1/send/3/on, /ch/1/send/MX2/lvl (dB), /bus/4/busmono.
-// Reading never takes the console's single OSC subscription unless the user asks for it
-// (it would steal Companion's feedback): node dumps are polled instead, a few kB every few seconds.
 
 const COUNTS: Record<StripKind, number> = { ch: 40, aux: 8, bus: 16, mtx: 8 };
 const LABEL: Record<StripKind, string> = { ch: 'Ch', aux: 'Aux', bus: 'Bus', mtx: 'Mtx' };
+/** While on OSC for want of TCP, TCP is tried again this often. */
+const NATIVE_RETRY_MS = 30_000;
+/** Over TCP the console pushes every change: the full reads are only a safety net. */
+const NATIVE_SENDS_MS = 30_000;
+const NATIVE_PROPS_MS = 60_000;
+
+export interface WingOptions extends DriverOptions {
+  /** Tests: the fake console's TCP and UDP identity ports, and shorter timings. */
+  native?: NativeTiming & { port?: number; udpPort?: number; retryMs?: number };
+}
 
 /** Replies to a GET are ,sff (text, raw 0..1, value) or ,sfi; events are a single ,f or ,i: the value is the last one. */
 function argNum(args: OscArg[]): number | undefined {
@@ -26,19 +41,130 @@ export class WingDriver extends OscDriver {
   private lastProps = 0;
   private lastSub = 0;
   private dumps = new Set<string>();
+  /** The link in use, or wanted when the driver (re)connects. */
+  private mode: 'tcp' | 'osc';
+  /** A TCP link being set up while OSC serves (taken over once ready). */
+  private candidate: NativeLink | null = null;
+  private nextNativeTry = 0;
+  /** The last reason TCP was given up, said once in the journal (not again at each attempt). */
+  private lastDown = '';
+  /** TCP connected and read, but its writes did not take: OSC for the rest of this connection. */
+  private nativeRefused = false;
 
-  constructor(host: DriverHost, opts: DriverOptions) {
-    super(host, 'wing', opts, {
+  constructor(host: DriverHost, private wopts: WingOptions) {
+    super(host, 'wing', wopts, {
       // The WING answers /? on /* (the address of its other replies too: "OK", errors), /? accepted as well.
       name: 'WING', port: 2223, ping: '/?', answers: ['/*', '/?'], identify: (m) => parseWingId(strArg(m.args) ?? ''),
-      burst: 64, gapMs: 1, readyAfterMs: 4000,
+      // Ready as soon as every send node answered; the deadline only counts when one never does
+      // (over TCP the first full read is a few thousand small requests).
+      burst: 64, gapMs: 1, readyAfterMs: 8000,
     });
     const make = (kind: StripKind): Strip[] =>
       Array.from({ length: COUNTS[kind] }, (_, k) => makeStrip(kind, k + 1, `${LABEL[kind]} ${k + 1}`, { stereo: kind === 'bus' || kind === 'mtx' }));
     this.topology = { sources: [...make('ch'), ...make('aux')], mixes: [...make('bus'), ...make('mtx')] };
+    this.mode = this.wantsNative ? 'tcp' : 'osc';
+  }
+
+  private get wantsNative() {
+    return this.wopts.wingNative !== false && !this.nativeRefused;
+  }
+
+  /**
+   * Over TCP, a write that never takes may be this console not taking native writes the way they are
+   * sent: OSC, whose writes are proven, for the rest of this connection (until the next restart of
+   * the driver: reconnect, settings). Over OSC nothing changes: the console itself refuses the value.
+   */
+  protected writeRefused() {
+    if (this.mode !== 'tcp' || this.nativeRefused) return;
+    this.nativeRefused = true;
+    this.fallBack('une valeur écrite en TCP ne prend pas');
+  }
+
+  stop() {
+    this.candidate?.close();
+    this.candidate = null;
+    super.stop();
+  }
+
+  /** At start and at each reconnection: TCP if the settings want it (OSC follows by itself if it fails). */
+  protected makeLink(first: boolean): ConsoleLink {
+    this.candidate?.close();
+    this.candidate = null;
+    this.mode = this.wantsNative ? 'tcp' : 'osc';
+    this.setInfo({ link: this.mode });
+    if (this.mode === 'osc') return this.oscLink(first);
+    if (first) this.host.log('info', `WING : connexion à ${this.opts.ip}:${this.wopts.native?.port ?? 2222} (TCP natif)`);
+    const link: NativeLink = this.nativeLink({
+      onMessage: (m) => this.link === link && this.receive(m),
+      onReady: () => {
+        if (this.link !== link) return;
+        this.lastDown = '';
+        this.host.log('info', `WING : liaison TCP native établie (${link.size} paramètres)`);
+      },
+      onDown: (reason) => this.link === link && this.fallBack(reason),
+    });
+    return link;
+  }
+
+  private nativeLink(cb: ConstructorParameters<typeof NativeLink>[1]) {
+    const n = this.wopts.native;
+    return new NativeLink(this.opts.ip, cb, { ...n, localAddress: this.opts.localAddress?.() });
+  }
+
+  /** The TCP link is being set up (reading the console's tree): it is not replaced meanwhile. */
+  protected linkBusy() {
+    return this.mode === 'tcp' && this.link instanceof NativeLink && !this.link.isReady;
+  }
+
+  /** TCP failed or ended: OSC at once, without a gap, and TCP tried again later. */
+  private fallBack(reason: string) {
+    if (this.stopped) return;
+    if (reason !== this.lastDown) this.host.log('error', `WING : liaison TCP native indisponible (${reason}) : repli en OSC`);
+    this.lastDown = reason;
+    this.mode = 'osc';
+    this.nextNativeTry = Date.now() + (this.wopts.native?.retryMs ?? NATIVE_RETRY_MS);
+    this.setInfo({ link: 'osc' });
+    this.swapLink(this.oscLink(false));
+  }
+
+  /** On OSC while TCP is wanted: a TCP link is set up on the side, and replaces OSC once it works. */
+  private tryNative(now: number) {
+    if (this.candidate || !this.wantsNative || now < this.nextNativeTry) return;
+    const link: NativeLink = this.nativeLink({
+      onMessage: (m) => this.link === link && this.receive(m),
+      onReady: () => {
+        if (this.candidate !== link) return;
+        this.candidate = null;
+        this.mode = 'tcp';
+        this.lastDown = '';
+        this.setInfo({ link: 'tcp' });
+        this.host.log('info', `WING : liaison TCP native rétablie (${link.size} paramètres)`);
+        this.swapLink(link);
+      },
+      onDown: (reason) => {
+        if (this.link === link) return this.fallBack(reason);
+        if (this.candidate !== link) return;
+        this.candidate = null;
+        this.nextNativeTry = Date.now() + (this.wopts.native?.retryMs ?? NATIVE_RETRY_MS);
+        this.lastDown = reason;
+      },
+    });
+    this.candidate = link;
   }
 
   protected poll(now: number) {
+    if (this.mode === 'tcp') {
+      if (now - this.lastSends >= NATIVE_SENDS_MS) {
+        this.lastSends = now;
+        this.readSends();
+      }
+      if (now - this.lastProps >= NATIVE_PROPS_MS) {
+        this.lastProps = now;
+        this.readProps();
+      }
+      return;
+    }
+    this.tryNative(now);
     const sub = this.opts.wingSubscribe;
     if (sub && now - this.lastSub >= 7000) {
       this.lastSub = now;

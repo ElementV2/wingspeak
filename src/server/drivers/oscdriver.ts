@@ -1,6 +1,6 @@
 import type { ConsoleIdentity, ConsoleKind, Strip } from '../../shared/types.ts';
 import { describe, type OscArg, type OscMessage } from '../osc.ts';
-import { OscLink } from '../udp.ts';
+import { OscLink, type ConsoleLink } from '../udp.ts';
 import { Driver, sendKey, type DriverHost, type DriverOptions, type DriverTiming, type SendState } from './driver.ts';
 
 /** What differs between two OSC consoles at the connection level. */
@@ -52,7 +52,7 @@ interface Written {
  * and the known state of the sends. A console driver only says what to poll and how to read its replies.
  */
 export abstract class OscDriver extends Driver {
-  protected link: OscLink | null = null;
+  protected link: ConsoleLink | null = null;
   /** Sends as last read from or written to the console, by sendKey(source, mix). */
   protected sends = new Map<string, SendState>();
   /** Our last write of each send, to tell a lost write from a change made at the desk. */
@@ -109,17 +109,49 @@ export abstract class OscDriver extends Driver {
   }
 
   private openLink() {
-    const d = this.dialect;
-    const port = this.opts.port ?? d.port;
     this.link?.close();
     this.lastLink = Date.now();
     const first = this.link === null;
-    this.link = new OscLink(this.opts.ip, port, (m) => this.receive(m), (e) => this.onError(e), this.t.burst, this.t.gapMs, this.opts.localAddress?.());
-    // Said once: while the console stays away the link is made again every 15 s, silently.
-    if (first) this.host.log('info', `${d.name} : connexion à ${this.opts.ip}:${port} (OSC)`);
+    this.link = this.makeLink(first);
   }
 
-  private onError(e: Error) {
+  /** The OSC link (UDP) to the console. `first`: the first one since start(), said in the journal. */
+  protected oscLink(first: boolean): ConsoleLink {
+    const port = this.opts.port ?? this.dialect.port;
+    // Said once: while the console stays away the link is made again every 15 s, silently.
+    if (first) this.host.log('info', `${this.dialect.name} : connexion à ${this.opts.ip}:${port} (OSC)`);
+    const link: ConsoleLink = new OscLink(this.opts.ip, port, (m) => this.link === link && this.receive(m), (e) => this.onError(e),
+      this.t.burst, this.t.gapMs, this.opts.localAddress?.());
+    return link;
+  }
+
+  /** The link made at start and at each reconnection: OSC, unless the console has better (the WING's TCP). */
+  protected makeLink(first: boolean): ConsoleLink {
+    return this.oscLink(first);
+  }
+
+  /** A link still setting itself up (reading the console's tree): not made again meanwhile. */
+  protected linkBusy(): boolean {
+    return false;
+  }
+
+  /**
+   * Replaces the link in use (the WING going from TCP to OSC and back). Online, everything is read
+   * again through the new one, as after a reconnection.
+   */
+  protected swapLink(link: ConsoleLink) {
+    this.link?.close();
+    this.link = link;
+    this.lastLink = this.lastReply = Date.now();
+    if (this.info.status !== 'online') return;
+    this.clearReady();
+    this.setInfo({ ready: false });
+    this.sends.clear();
+    this.written.clear();
+    this.refresh();
+  }
+
+  protected onError(e: Error) {
     // A cable pulled during a big read fails every packet: one line, not a thousand.
     if (e.message === this.info.error) return;
     this.setInfo({ error: e.message });
@@ -139,11 +171,11 @@ export abstract class OscDriver extends Driver {
       this.setInfo({ status: 'lost', ready: false, rttMs: null });
       this.host.log('error', `${this.dialect.name} : la console ne répond plus`);
     }
-    if (!online && now - Math.max(this.lastReply, this.lastLink) > this.t.relinkMs) this.openLink();
+    if (!online && !this.linkBusy() && now - Math.max(this.lastReply, this.lastLink) > this.t.relinkMs) this.openLink();
     if (online) this.poll(now);
   }
 
-  private receive(m: OscMessage) {
+  protected receive(m: OscMessage) {
     const now = Date.now();
     this.lastReply = now;
     if (this.info.error) this.setInfo({ error: null });
@@ -221,9 +253,13 @@ export abstract class OscDriver extends Driver {
       else if (w.warnedAt === undefined) {
         w.warnedAt = Date.now();
         this.host.log('error', `${this.dialect.name} : ${src} → ${mix} ne prend pas la valeur envoyée (${MAX_TRIES} essais)`);
+        this.writeRefused();
       }
     }
   }
+
+  /** A send was written several times and never took: the console refuses it (or the link's writes go nowhere). */
+  protected writeRefused(): void {}
 
   /** Reads these addresses back a moment from now (once, however many writes asked). */
   protected verifyLater(addresses: string[]) {

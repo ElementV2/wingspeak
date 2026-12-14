@@ -122,7 +122,7 @@ export class Engine implements DriverHost {
     this.wasReady = false;
     const nic = resolveNic(s.nic);
     if (s.nic && !nic) this.log('error', `Carte réseau « ${s.nic} » introuvable : toutes les cartes sont utilisées`);
-    const opts = { ip: s.ip.trim(), wingSubscribe: s.wingSubscribe, localAddress: () => resolveNic(this.data.settings.nic)?.address };
+    const opts = { ip: s.ip.trim(), wingNative: s.wingNative, wingSubscribe: s.wingSubscribe, localAddress: () => resolveNic(this.data.settings.nic)?.address };
     if (s.consoleKind === 'sim') this.driver = new SimDriver(this, s.simModel, this.testing.simStartMs);
     else if (s.consoleKind === 'wing') this.driver = new WingDriver(this, opts);
     else if (s.consoleKind === 'xair') this.driver = new XAirDriver(this, opts);
@@ -510,7 +510,7 @@ export class Engine implements DriverHost {
         next.pin = next.pin.trim();
         this.data.settings = next;
         const otherConsole = (['consoleKind', 'simModel', 'ip'] as const).some((k) => before[k] !== next[k]);
-        const restart = otherConsole || (['wingSubscribe', 'nic'] as const).some((k) => before[k] !== next[k]);
+        const restart = otherConsole || (['wingNative', 'wingSubscribe', 'nic'] as const).some((k) => before[k] !== next[k]);
         this.store.save();
         this.events.state();
         if (restart) this.startDriver(otherConsole);

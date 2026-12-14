@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { plural } from '../../shared/text.ts';
-import { APP_VERSION, copyText, send, updateSettings, useSnap } from './api.ts';
+import { APP_VERSION, checkSystem, copyText, fixSystem, send, updateSettings, useSnap } from './api.ts';
 import { consoleModel, consoleStatus } from './format.ts';
 import { AccessTab, ConsoleTab, LogTab, PresetsTab, RoutingTab } from './Settings.tsx';
 import { UpdateBanner, UpdatePanel } from './Update.tsx';
-import { Connecting, Icon, Notices, RowChevron, Select, ServerLost, SettingRow, Sheet, Toasts, ToggleRow, useLasting, type IconName } from './ui.tsx';
+import { ConfirmSheet, Connecting, Icon, Notices, RowChevron, Select, ServerLost, SettingRow, Sheet, Toasts, ToggleRow, useLasting, type IconName } from './ui.tsx';
 
 // Functions the native window exposes to this page (window.ts). Absent in a normal browser.
 declare global {
@@ -247,6 +247,8 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
         </p>
       </section>
 
+      <WindowsSection />
+
       <section className="section">
         <button type="button" className="btn primary large" onClick={() => send({ t: 'open.browser' })}>
           Ouvrir l’interface
@@ -255,5 +257,67 @@ function Home({ onPane }: { onPane: (p: Pane) => void }) {
       </section>
 
     </>
+  );
+}
+
+/**
+ * What Windows needs for a show (firewall for the participants, the console's network card), read
+ * when WingSpeak starts: what is wrong is fixed in one click, Windows asking for an administrator once.
+ */
+function WindowsSection() {
+  const sys = useSnap((s) => s.system);
+  const [confirm, setConfirm] = useState(false);
+  if (!sys?.supported) return null;
+  const toFix = sys.checks.filter((c) => c.ok === false && c.fixable);
+  const busy = sys.checking || sys.fixing;
+  const cutsLink = toFix.some((c) => c.id === 'nicSaving' || c.id === 'nicPower');
+  return (
+    <section className="section">
+      <div className="section-title">Windows</div>
+      <div className="group">
+        {sys.checks.map((c) => (
+          <div className="row" key={c.id}>
+            <span className={`dot ${c.ok === null ? 'gray' : c.ok ? 'green' : 'yellow'}`} />
+            <div className="stack grow">
+              <span>{c.label}</span>
+              <span className="hint">{c.detail}</span>
+            </div>
+          </div>
+        ))}
+        {!sys.checks.length && (
+          <div className="row">
+            <span className="dot gray pulse" />
+            <span className="grow secondary">Vérification du pare-feu et de la carte réseau…</span>
+          </div>
+        )}
+        <div className="row">
+          <span className="grow secondary" role="status">
+            {sys.fixing ? 'Correction en cours (autorisez WingSpeak dans la fenêtre de Windows)…'
+              : sys.checking ? 'Vérification…'
+                : toFix.length ? `${toFix.length === 1 ? 'Un réglage' : `${toFix.length} réglages`} à corriger`
+                  : 'Tout est prêt'}
+          </span>
+          <span className="row-actions">
+            <button type="button" className="btn small" disabled={busy} onClick={() => checkSystem()}>Vérifier</button>
+            {toFix.length > 0 && (
+              <button type="button" className="btn small primary" disabled={busy} onClick={() => setConfirm(true)}>Corriger…</button>
+            )}
+          </span>
+        </div>
+      </div>
+      {sys.error && <p className="note error-text" role="alert">{sys.error}</p>}
+      {confirm && (
+        <ConfirmSheet title="Corriger les réglages de Windows ?" confirm="Corriger" onConfirm={() => fixSystem()} onClose={() => setConfirm(false)}
+          text={
+            <>
+              <ul className="message">
+                {toFix.map((c) => <li key={c.id}>{c.label}</li>)}
+              </ul>
+              <p className="message">Windows demande une autorisation administrateur, une seule fois pour tout.</p>
+              {cutsLink && <p className="message">La carte réseau redémarre : quelques secondes sans console. À faire avant le spectacle, pas pendant.</p>}
+            </>
+          } />
+      )}
+    </section>
   );
 }
