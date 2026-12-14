@@ -34,7 +34,8 @@ export interface RawSystem {
   categories?: string[];
   rule?: { enabled: string; action: string; direction: string; profile: string; port: string } | null;
   exeRules?: { action: string; enabled: string; profile: string; name: string }[];
-  nic?: { status: string; description: string; power: string; saving: { keyword: string; name: string; value: string }[] } | null;
+  /** `value` empty: nothing set for this card, the driver's `default` applies. */
+  nic?: { status: string; description: string; power: string; saving: { keyword: string; name: string; value: string; default?: string }[] } | null;
 }
 
 /** Single-quoted PowerShell text. */
@@ -61,7 +62,7 @@ if ($nic) {
   if ($a) {
     $pm = Get-NetAdapterPowerManagement -Name $nic
     $kw = @(${SAVING_KEYWORDS.map(psQuote).join(', ')})
-    $sv = @(Get-NetAdapterAdvancedProperty -Name $nic | Where-Object { $kw -contains $_.RegistryKeyword } | ForEach-Object { @{ keyword = "$($_.RegistryKeyword)"; name = "$($_.DisplayName)"; value = "$($_.RegistryValue)" } })
+    $sv = @(Get-NetAdapterAdvancedProperty -Name $nic | Where-Object { $kw -contains $_.RegistryKeyword } | ForEach-Object { @{ keyword = "$($_.RegistryKeyword)"; name = "$($_.DisplayName)"; value = "$($_.RegistryValue)"; default = "$($_.DefaultRegistryValue)" } })
     $o.nic = @{ status = "$($a.Status)"; description = "$($a.InterfaceDescription)"; power = "$($pm.AllowComputerToTurnOffDevice)"; saving = $sv }
   }
 }
@@ -79,8 +80,11 @@ function covers(profile: string, needed: string[]): boolean {
   return needed.every((p) => have.includes(p));
 }
 
-/** A saving setting that is on: "1" in practice (Intel's EEE also says 1, Realtek's Green Ethernet 1). */
-const savingOn = (value: string) => /^\{?\s*1\s*\}?$/.test(value.trim());
+/**
+ * A saving setting that is on: "1" in practice (Intel's EEE also says 1, Realtek's Green Ethernet 1).
+ * Nothing set for the card: the driver's default counts (Realtek: Green Ethernet on by default).
+ */
+const savingOn = (x: { value: string; default?: string }) => /^\{?\s*1\s*\}?$/.test((x.value.trim() || x.default || '').trim());
 
 /** What the launcher shows, from what the script read. */
 export function evaluate(raw: RawSystem, ctx: CheckContext): SystemCheck[] {
@@ -126,7 +130,7 @@ export function evaluate(raw: RawSystem, ctx: CheckContext): SystemCheck[] {
   } else {
     out.push({ id: 'nicPower', ok: null, fixable: false, label: 'Carte réseau : alimentation', detail: `Réglage d’énergie de « ${ctx.nic} » illisible.` });
   }
-  const saving = nic.saving.filter((x) => savingOn(x.value));
+  const saving = nic.saving.filter(savingOn);
   out.push(saving.length
     ? { id: 'nicSaving', ok: false, fixable: true, label: 'Carte réseau : économie d’énergie Ethernet',
       detail: `${saving.map((x) => x.name || x.keyword).join(', ')} : la liaison avec la console peut ralentir ou décrocher. La carte redémarre quelques secondes pendant la correction.` }
@@ -154,21 +158,30 @@ export function fixScript(checks: SystemCheck[], ctx: CheckContext, raw: RawSyst
     step('firewallBlock', `Get-NetFirewallApplicationFilter -Program ${psQuote(ctx.exe)} | Get-NetFirewallRule | Where-Object { "$($_.Direction)" -eq 'Inbound' -and "$($_.Action)" -eq 'Block' } | Disable-NetFirewallRule`);
   }
   const nic = psQuote(ctx.nic);
+  // The card's own registry key (its advanced settings and PnPCapabilities live there).
+  const cardKey = [
+    `$a = Get-NetAdapter -Name ${nic}`,
+    `$k = Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId -eq $a.InterfaceGuid } | Select-Object -First 1`,
+    `if (-not $k) { throw 'réglages de la carte introuvables' }`,
+  ];
   if (bad.has('nicPower') && ctx.nic) {
     // "Allow the computer to turn off this device" has no Set- cmdlet: PnPCapabilities = 24 in the
     // card's class key (Microsoft's documented way; what Get-NetAdapterPowerManagement reads back),
     // and the Device Manager box (MSPower_DeviceEnable) unticked too. Taken when the card restarts.
     step('nicPower', [
-      `$a = Get-NetAdapter -Name ${nic}`,
-      `$k = Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId -eq $a.InterfaceGuid } | Select-Object -First 1`,
-      `if (-not $k) { throw 'réglages de la carte introuvables' }`,
+      ...cardKey,
       `Set-ItemProperty -Path $k.PSPath -Name PnPCapabilities -Value 24 -Type DWord`,
       `Get-CimInstance -Namespace root\\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | Where-Object { $_.InstanceName -like "$($a.PnPDeviceID)*" } | Set-CimInstance -Property @{ Enable = $false } -ErrorAction SilentlyContinue`,
     ].join('\n'));
   }
   if (bad.has('nicSaving') && ctx.nic) {
-    const kws = (raw.nic?.saving ?? []).filter((x) => savingOn(x.value)).map((x) => x.keyword);
-    step('nicSaving', kws.map((k) => `Set-NetAdapterAdvancedProperty -Name ${nic} -RegistryKeyword ${psQuote(k)} -RegistryValue 0 -NoRestart`).join('\n'));
+    const kws = (raw.nic?.saving ?? []).filter(savingOn).map((x) => x.keyword);
+    // A setting with no value of its own (the driver's default runs) cannot be Set- by the cmdlet
+    // ("object not found"): it is written in the card's key, as Windows itself stores it (text).
+    step('nicSaving', [
+      ...cardKey,
+      ...kws.map((k) => `try { Set-NetAdapterAdvancedProperty -Name ${nic} -RegistryKeyword ${psQuote(k)} -RegistryValue 0 -NoRestart } catch { Set-ItemProperty -Path $k.PSPath -Name ${psQuote(k)} -Value '0' -Type String }`),
+    ].join('\n'));
   }
   // One restart of the card for both: a few seconds without the console.
   if ((bad.has('nicPower') || bad.has('nicSaving')) && ctx.nic) step('nicRestart', `Restart-NetAdapter -Name ${nic}`);

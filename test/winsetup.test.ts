@@ -15,6 +15,9 @@ describe('Windows checks', () => {
       nic: { status: 'Up', description: 'Realtek PCIe GbE', power: 'Enabled', saving: [
         { keyword: '*EEE', name: 'Ethernet à économie d’énergie', value: '1' },
         { keyword: 'EnableGreenEthernet', name: 'Ethernet vert', value: '0' },
+        // Nothing set for the card: the driver's default (on) is what runs.
+        { keyword: 'PowerSavingMode', name: 'Power Saving Mode', value: '', default: '1' },
+        { keyword: 'AdvancedEEE', name: 'Advanced EEE', value: '', default: '0' },
       ] },
     };
     const c = byId(raw);
@@ -33,6 +36,9 @@ describe('Windows checks', () => {
     expect(script.match(/Restart-NetAdapter/g)!.length).toBe(1);
     expect(script).toContain("-RegistryKeyword '*EEE' -RegistryValue 0 -NoRestart");
     expect(script).not.toContain('EnableGreenEthernet');
+    expect(script).toContain("-RegistryKeyword 'PowerSavingMode' -RegistryValue 0");
+    expect(script).not.toContain('AdvancedEEE');
+    expect(c.nicSaving!.detail).toContain('Power Saving Mode');
     expect(script).toContain("Restart-NetAdapter -Name 'Ethernet 2'");
     expect(script).toContain("-Path 'C:\\T\\r.json'");
   });
