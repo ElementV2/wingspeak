@@ -1,10 +1,11 @@
 {
 	"$schema": "../node_modules/@companion-module/base/assets/manifest.schema.json",
+	"type": "connection",
 	"id": "wingspeak",
 	"name": "WingSpeak",
 	"shortname": "wingspeak",
 	"description": "Intercom WingSpeak (WING / X32) : couper les micros, changer de groupe, retours en direct",
-	"version": "0.2.6",
+	"version": "0.3.0",
 	"license": "MIT",
 	"repository": "git+https://github.com/ElementV2/wingspeak.git",
 	"bugs": "https://github.com/ElementV2/wingspeak/issues",

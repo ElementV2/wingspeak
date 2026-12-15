@@ -15,7 +15,7 @@ Pilote l'intercom WingSpeak depuis le Stream Deck.
 - *Dans le groupe* : le bouton s'allume quand la personne est dans ce groupe.
 - *En sourdine* (orange), *Parle à tous* (bleu), *WingSpeak injoignable* (gris).
 
-**Presets** : une page par personne (micro, sourdine, parler à tous, groupe actuel, un bouton par groupe), plus « Tous les micros » et « Toutes les sourdines ». Couleurs déjà réglées.
+**Presets** : une section par personne (micro, sourdine, parler à tous, groupe actuel, un bouton par groupe), plus « Tous les micros » et « Toutes les sourdines ». Chaque bouton est dessiné : une icône dans un anneau de la couleur de l'état (vert : micro ouvert, rouge : coupé, orange : sourdine, bleu : parle à tous), le nom dessous. Demande Companion 5 ou plus récent.
 
 **Variables** : `$(wingspeak:muted_<nom>)`, `deaf_<nom>`, `broadcast_<nom>`, `room_<nom>` (nom sans accents, ex. `room_real`).
 

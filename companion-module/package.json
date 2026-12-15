@@ -1,21 +1,24 @@
 {
   "name": "companion-module-wingspeak",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "description": "Pilote WingSpeak depuis Companion : micros, groupes, retours en direct",
   "main": "src/main.js",
   "type": "module",
   "private": true,
   "scripts": {
+    "test": "node --test",
+    "icons": "node tools/build-icons.mjs",
     "package": "companion-module-build"
   },
   "license": "MIT",
   "engines": {
-    "node": ">=18"
+    "node": ">=22.20"
   },
   "dependencies": {
-    "@companion-module/base": "~1.14.1"
+    "@companion-module/base": "~2.2.2"
   },
   "devDependencies": {
-    "@companion-module/tools": "^2.9.1"
+    "@companion-module/tools": "3.2.2",
+    "@resvg/resvg-js": "2.6.2"
   }
 }

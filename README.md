@@ -68,8 +68,10 @@ La régie prépare l'équipe ; chacun ouvre l'adresse sur son téléphone ou son
 Le module **WingSpeak pour Bitfocus Companion** se télécharge depuis **Options › Accès** ; l'adresse et le port à donner à Companion sont juste en dessous, prêts à copier.
 
 - **Actions** : couper ou rétablir le micro de quelqu'un, sa sourdine (casque et micro), « Parle à tous », le mettre dans un groupe.
-- **Presets** : une page par personne et un bouton par groupe, couleurs déjà réglées ; plus « Tous les micros » et « Toutes les sourdines ».
-- **Retour** : les boutons s'allument selon l'état réel (micro coupé, sourdine, groupe actuel) et suivent les renommages. Une personne supprimée passe en gris ; recréée sous le même nom, ses boutons la retrouvent.
+- **Presets** : des boutons déjà dessinés (une icône dans un anneau de la couleur de l'état, le nom dessous), une section par personne et un bouton par groupe ; plus « Tous les micros » et « Toutes les sourdines ». Demande Companion 5 ou plus récent.
+- **Retour** : les boutons changent de couleur selon l'état réel (micro coupé, sourdine, groupe actuel) et suivent les renommages. Une personne supprimée passe en gris ; recréée sous le même nom, ses boutons la retrouvent.
+
+<img src="docs/images/boutons.png" alt="Une page de Stream Deck dans Companion : pour chaque personne, les boutons micro, casque, parle à tous et un bouton par groupe, colorés selon l'état" width="100%">
 
 Companion parle à WingSpeak, pas à la console : il ne prend pas l'abonnement OSC de la WING.
 

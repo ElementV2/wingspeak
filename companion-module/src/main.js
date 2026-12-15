@@ -3,11 +3,13 @@
 // /api/companion/events (Server-Sent Events), so buttons follow every change, from anywhere.
 //
 // A button targets a person by their id (renaming them keeps the button), with their name kept
-// as a fallback: someone deleted then created again under that name is found again. The text and
-// colour of the ready-made buttons are computed from the person (feedback "look"): a rename shows
-// at once, a deleted person shows in grey.
+// as a fallback: someone deleted then created again under that name is found again (state.js).
+// The ready-made buttons are drawn in layers (presets.js) from two feedbacks, "tile_state" and
+// "tile_text": a rename shows at once, a deleted person shows in grey.
 
-import { InstanceBase, InstanceStatus, runEntrypoint, combineRgb } from '@companion-module/base'
+import { InstanceBase, InstanceStatus, combineRgb } from '@companion-module/base'
+import { buildPresets } from './presets.js'
+import { NO_ROOM, findTarget, isTwice, norm, roomName, shownName, tileState, tileText } from './state.js'
 
 /** WingSpeak unreachable: tried again after 1 s, then 2, 4, 8… up to 15 s (never a stream of attempts). */
 const RETRY_MIN_MS = 1000
@@ -16,11 +18,7 @@ const RETRY_MAX_MS = 15000
 const POST_TIMEOUT_MS = 3000
 /** WingSpeak pings every 5 s: past this without anything, the link is dead. */
 const SILENCE_MS = 15000
-const NO_ROOM = 'none'
-/**
- * Every ready-made button: one text size, whatever the text (an automatic size jumps when "MIC"
- * becomes "SOURDINE"), and no top bar (decoration: none).
- */
+/** The "look" feedback (buttons made before the layered ones): one text size, whatever the text. */
 const TEXT_SIZE = 14
 
 const C = {
@@ -34,14 +32,6 @@ const C = {
 	dim: combineRgb(130, 130, 130),
 }
 
-/** Accents, case and spaces do not matter when a name is matched. */
-const norm = (s) =>
-	String(s ?? '')
-		.normalize('NFD')
-		.replace(/[̀-ͯ]/g, '')
-		.toLowerCase()
-		.trim()
-
 /** A name as a variable id: muted_real, room_cadreur_1. */
 const slug = (s) => norm(s).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'x'
 
@@ -51,7 +41,7 @@ const MODES = [
 	{ id: 'off', label: 'Désactiver' },
 ]
 
-/** What a ready-made button shows (feedback "look"). */
+/** What a ready-made button shows (feedbacks "tile_state" and "look"). */
 const ROLES = [
 	{ id: 'mic', label: 'Micro' },
 	{ id: 'deaf', label: 'Sourdine' },
@@ -60,7 +50,16 @@ const ROLES = [
 	{ id: 'room', label: 'Aller dans un groupe' },
 ]
 
-class WingSpeakInstance extends InstanceBase {
+/** Which text of a ready-made button (feedback "tile_text"). */
+const TEXTS = [
+	{ id: 'name', label: 'Nom de la personne' },
+	{ id: 'room', label: 'Son groupe actuel' },
+	{ id: 'target', label: 'Le groupe choisi ci-dessous' },
+]
+
+export const UpgradeScripts = []
+
+export default class WingSpeakInstance extends InstanceBase {
 	/** @type {{ persons: { id: string, name: string, room: string | null, muted: boolean, deaf: boolean, broadcast: boolean, hasMic: boolean, hasEar: boolean }[], rooms: { id: string, name: string }[], formerNames?: Record<string, string> }} */
 	info = { persons: [], rooms: [], formerNames: {} }
 	connected = false
@@ -109,7 +108,7 @@ class WingSpeakInstance extends InstanceBase {
 		if (this.connected === on) return
 		this.connected = on
 		this.setVariableValues({ connected: on })
-		this.checkFeedbacks('offline', 'look', 'gone')
+		this.checkFeedbacks('offline', 'look', 'gone', 'tile_state')
 	}
 
 	stop() {
@@ -206,33 +205,16 @@ class WingSpeakInstance extends InstanceBase {
 			values[`room_${s}`] = this.roomName(p.room)
 		}
 		this.setVariableValues(values)
-		this.checkFeedbacks('muted', 'deaf', 'broadcast', 'in_room', 'look', 'gone')
+		this.checkFeedbacks('muted', 'deaf', 'broadcast', 'in_room', 'look', 'gone', 'tile_state', 'tile_text')
 	}
 
 	roomName(id) {
-		return id ? (this.info.rooms.find((r) => r.id === id)?.name ?? '') : ''
+		return roomName(this.info, id)
 	}
 
-	/**
-	 * The person a button means: by id (kept through a rename), else by the name it was made for
-	 * (someone deleted then created again under that name). Undefined when nobody matches.
-	 */
+	/** The person a button means (see state.js). Undefined when nobody matches. */
 	target(options) {
-		const byId = this.info.persons.find((p) => p.id === options.person)
-		if (byId) return byId
-		// The name WingSpeak remembers for that id (works for buttons of any version), else the button's;
-		// only when one person has it: between two people with the same name, nothing is guessed.
-		for (const n of [this.info.formerNames?.[options.person], options.name]) {
-			const same = this.named(n)
-			if (same.length === 1) return same[0]
-		}
-		return undefined
-	}
-
-	/** Everyone called that (accents and case aside). */
-	named(n) {
-		const name = norm(n)
-		return name ? this.info.persons.filter((x) => norm(x.name) === name) : []
+		return findTarget(this.info, options)
 	}
 
 	/** Who to send to WingSpeak: the person found, else the id (WingSpeak says it is unknown). */
@@ -253,6 +235,7 @@ class WingSpeakInstance extends InstanceBase {
 		const roomOpt = { type: 'dropdown', id: 'room', label: 'Groupe', choices: rooms, default: rooms[0].id }
 		const modeOpt = { type: 'dropdown', id: 'mode', label: 'Action', choices: MODES, default: 'toggle' }
 		const roleOpt = { type: 'dropdown', id: 'role', label: 'Affiche', choices: ROLES, default: 'mic' }
+		const whatOpt = { type: 'dropdown', id: 'what', label: 'Texte', choices: TEXTS, default: 'name' }
 		const toggle = (path) => ({ options }) => this.post(`${path}/${encodeURIComponent(this.targetId(options))}/${options.mode}`)
 
 		this.setActionDefinitions({
@@ -268,11 +251,27 @@ class WingSpeakInstance extends InstanceBase {
 
 		const flag = (key) => ({ options }) => !!this.target(options)?.[key]
 		this.setFeedbackDefinitions({
+			tile_state: {
+				type: 'value',
+				name: 'Bouton prêt à l’emploi : état',
+				description:
+					'L’état que dessine un bouton prêt à l’emploi : live, muted, deaf, on, off, here, away, ou offline (WingSpeak injoignable), gone (personne supprimée), twice (doublon).',
+				options: [personOpt, roleOpt, roomOpt, nameOpt],
+				callback: ({ options }) => tileState(this.info, this.connected, options),
+			},
+			tile_text: {
+				type: 'value',
+				name: 'Bouton prêt à l’emploi : texte',
+				description: 'Le nom de la personne (il suit un renommage), son groupe actuel, ou le nom d’un groupe.',
+				options: [personOpt, whatOpt, roomOpt, nameOpt],
+				callback: ({ options }) => tileText(this.info, options),
+			},
 			look: {
 				type: 'advanced',
-				name: 'Bouton complet (nom, état, couleur)',
-				description: 'Texte et couleur calculés depuis la personne : suit un renommage, gris si elle est supprimée.',
+				name: 'Ancien bouton complet (nom, état, couleur)',
+				description: 'Pour les boutons posés avant la version 0.3 du module : texte et couleur calculés depuis la personne.',
 				options: [personOpt, roleOpt, roomOpt, nameOpt],
+				affectedProperties: ['text', 'size', 'color', 'bgcolor'],
 				callback: ({ options }) => this.look(options),
 			},
 			muted: { type: 'boolean', name: 'Micro coupé', defaultStyle: { bgcolor: C.red, color: C.white }, options: [personOpt, nameOpt], callback: flag('muted') },
@@ -304,19 +303,20 @@ class WingSpeakInstance extends InstanceBase {
 			},
 		})
 
-		const vars = [{ variableId: 'connected', name: 'Connecté à WingSpeak' }]
+		const vars = { connected: { name: 'Connecté à WingSpeak' } }
 		for (const p of this.info.persons) {
 			const s = slug(p.name)
-			vars.push({ variableId: `muted_${s}`, name: `${p.name} : micro coupé` })
-			vars.push({ variableId: `deaf_${s}`, name: `${p.name} : en sourdine` })
-			vars.push({ variableId: `broadcast_${s}`, name: `${p.name} : parle à tous` })
-			vars.push({ variableId: `room_${s}`, name: `${p.name} : groupe` })
+			vars[`muted_${s}`] = { name: `${p.name} : micro coupé` }
+			vars[`deaf_${s}`] = { name: `${p.name} : en sourdine` }
+			vars[`broadcast_${s}`] = { name: `${p.name} : parle à tous` }
+			vars[`room_${s}`] = { name: `${p.name} : groupe` }
 		}
 		this.setVariableDefinitions(vars)
-		this.setPresetDefinitions(this.buildPresets(rooms))
+		const { structure, presets } = buildPresets(this.info)
+		this.setPresetDefinitions(structure, presets)
 	}
 
-	/** Text and colours of a ready-made button, from the person it means, at the one text size. */
+	/** Text and colours of a button made before the layered ones, from the person it means, at the one text size. */
 	look(options) {
 		const style = this.lookStyle(options)
 		return Object.keys(style).length ? { size: TEXT_SIZE, ...style } : style
@@ -325,11 +325,10 @@ class WingSpeakInstance extends InstanceBase {
 	lookStyle(options) {
 		if (!this.connected) return {} // the "offline" feedback greys it
 		const p = this.target(options)
-		const name = p?.name ?? (options.name || this.info.formerNames?.[options.person] || '?')
+		const name = shownName(this.info, options)
 		if (!p) {
 			// Gone, and its name now belongs to several people: the button cannot tell which one.
-			const twice = [this.info.formerNames?.[options.person], options.name].some((n) => this.named(n).length > 1)
-			return { text: `${name}\\n${twice ? 'DOUBLON' : 'SUPPRIMÉ'}`, bgcolor: C.grey, color: C.dim }
+			return { text: `${name}\\n${isTwice(this.info, options) ? 'DOUBLON' : 'SUPPRIMÉ'}`, bgcolor: C.grey, color: C.dim }
 		}
 		switch (options.role) {
 			case 'mic':
@@ -350,51 +349,4 @@ class WingSpeakInstance extends InstanceBase {
 				return { text: name }
 		}
 	}
-
-	/**
-	 * Ready-made buttons, their look computed from the person (feedback "look"), grey while WingSpeak
-	 * is unreachable: one page per person (mic, deafen, talk to all, current group, a button per
-	 * group), plus all the mics and all the deafens together.
-	 */
-	buildPresets(rooms) {
-		const out = {}
-		const offline = { feedbackId: 'offline', options: {}, style: { bgcolor: C.grey, color: C.dim } }
-		const button = (category, name, p, text, actionId, options, role, room = NO_ROOM) => ({
-			type: 'button',
-			category,
-			name,
-			style: { text, size: TEXT_SIZE, color: C.white, bgcolor: C.black, show_topbar: false },
-			steps: [{ down: actionId ? [{ actionId, options: { ...options, person: p.id, name: p.name } }] : [], up: [] }],
-			feedbacks: [{ feedbackId: 'look', options: { person: p.id, name: p.name, role, room } }, offline],
-		})
-		const mic = (p, category) => button(category, `Micro ${p.name}`, p, `${p.name}\\nMIC`, 'mute', { mode: 'toggle' }, 'mic')
-		const deaf = (p, category) => button(category, `Sourdine ${p.name}`, p, `${p.name}\\nCASQUE`, 'deaf', { mode: 'toggle' }, 'deaf')
-
-		for (const p of this.info.persons) {
-			const cat = `Personne : ${p.name}`
-			if (p.hasMic) out[`mic_${p.id}`] = mic(p, cat)
-			if (p.hasEar) out[`deaf_${p.id}`] = deaf(p, cat)
-			if (p.hasMic) out[`all_${p.id}`] = button(cat, `${p.name} parle à tous`, p, `${p.name}\\nÀ TOUS`, 'broadcast', { mode: 'toggle' }, 'broadcast')
-			out[`where_${p.id}`] = button(cat, `Groupe actuel de ${p.name}`, p, `${p.name}\\n${this.roomName(p.room) || 'aucun groupe'}`, null, {}, 'where')
-			for (const r of rooms) {
-				out[`room_${p.id}_${r.id}`] = button(
-					cat,
-					`${p.name} → ${r.label}`,
-					p,
-					`${p.name}\\n→ ${r.id === NO_ROOM ? 'AUCUN' : r.label}`,
-					'room',
-					{ room: r.id },
-					'room',
-					r.id,
-				)
-			}
-		}
-		// The overview pages: every mic, every deafen.
-		const all = {}
-		for (const p of this.info.persons) if (p.hasMic) all[`allmics_${p.id}`] = mic(p, 'Tous les micros')
-		for (const p of this.info.persons) if (p.hasEar) all[`alldeaf_${p.id}`] = deaf(p, 'Toutes les sourdines')
-		return { ...all, ...out }
-	}
 }
-
-runEntrypoint(WingSpeakInstance, [])

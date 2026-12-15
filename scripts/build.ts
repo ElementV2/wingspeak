@@ -95,8 +95,8 @@ async function packCompanionModule() {
   if (!tgz) throw new Error('Module Companion : paquet introuvable');
   // The tool packs whatever it has, even when webpack failed: a module without its code would install
   // in Companion and do nothing ("Module files missing"). Never hand that out.
-  const main = path.join(dir, 'pkg', 'main.js');
-  if (!fs.existsSync(main) || fs.statSync(main).size < 10_000) throw new Error('Module Companion : le paquet n’a pas son code (pkg/main.js), webpack a échoué');
+  const main = path.join(dir, 'pkg', 'wingspeak', 'main.js'); // pkg/<module id>/ since the tools 3
+  if (!fs.existsSync(main) || fs.statSync(main).size < 10_000) throw new Error('Module Companion : le paquet n’a pas son code (pkg/wingspeak/main.js), le bundle a échoué');
   const out = path.join(root, 'dist/web', COMPANION_MODULE_FILE);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.copyFileSync(path.join(dir, tgz), out);
